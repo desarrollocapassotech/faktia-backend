@@ -14,7 +14,7 @@ npm run start:dev           # http://localhost:3000/api
 
 Si `start:dev` se cuelga después de "Found 0 errors" (pasa con la extensión Console Ninja de VS Code), usar `npm run build && npm run start:prod`.
 
-Base de datos: proyecto Neon `facturador`, una sola rama (`production`). No hay QA ni desarrollo: los tests de integración corren contra esa base si `DATABASE_URL` está definida.
+Base de datos (Neon): producción en el proyecto `faktia-produccion` (rama `production`); QA y desarrollo en `faktia-desarrollo` (rama `develop`, base `faktia`). Los tests de integración corren contra la base de `DATABASE_URL` si está definida.
 
 ## Crear tenants y usuarios
 

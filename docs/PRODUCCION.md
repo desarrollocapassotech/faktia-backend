@@ -14,7 +14,7 @@ Los pasos marcados **(ARCA)** o **(Render/Neon)** se hacen fuera del código, co
 
 ## 1. Base de datos (Render/Neon)
 
-Proyecto Neon `facturador`, rama `production`.
+Proyecto Neon `faktia-produccion`, rama `production`. QA usa otro proyecto, `faktia-desarrollo` (rama `develop`, base `faktia`), como Vialto.
 
 1. Copiar las connection strings de la rama `production` (con pooler para `DATABASE_URL`, sin pooler para `DIRECT_URL`).
 2. Aplicar las migraciones: `DATABASE_URL=… DIRECT_URL=… npx prisma migrate deploy`. El build de Render también lo hace
