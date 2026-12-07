@@ -224,14 +224,15 @@ export class DocumentoPdf {
     this.y += 6;
   }
 
-  /** Lista con viñetas (observaciones). */
-  lista(items: string[]) {
+  /** Lista con viñetas (observaciones). Cada ítem es texto plano o párrafos con formato. */
+  lista(items: Array<string | ParrafoPdf[]>) {
     const d = this.doc;
     for (const t of items) {
-      const alto = d.font(FUENTE.normal).fontSize(9).heightOfString(t, { width: CW - 14 }) + 4;
+      const alto = typeof t === 'string' ? d.font(FUENTE.normal).fontSize(9).heightOfString(t, { width: CW - 14 }) + 4 : this.altoCelda(t, CW - 14) + 2;
       this.espacio(alto);
-      d.fillColor(this.primario).text('•', M, this.y, { width: 10 });
-      d.fillColor(COLORES_PDF.grafito).text(t, M + 14, this.y, { width: CW - 14 });
+      d.font(FUENTE.normal).fontSize(9).fillColor(this.primario).text('•', M, this.y, { width: 10 });
+      if (typeof t === 'string') d.fillColor(COLORES_PDF.grafito).text(t, M + 14, this.y, { width: CW - 14 });
+      else this.dibujarParrafos(t, M + 14, this.y, CW - 14);
       this.y += alto;
     }
     this.y += 6;

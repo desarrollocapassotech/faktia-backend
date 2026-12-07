@@ -76,9 +76,9 @@ Arquitectura en `../ARCHITECTURE.md` (módulos §4, flujos §8, seguridad §9, d
   - Arreglo: `npm ci`.
   - Alternativas: `node node_modules/jest/bin/jest.js --ci` para los tests; `npm run build && node dist/main.js` para levantar el backend.
 - **Bases (Neon), igual que Vialto:** producción = proyecto `faktia-produccion`, rama `production` (base `facturador`); QA y desarrollo = proyecto `faktia-desarrollo`, rama `develop` (base `faktia`), usado por los servicios QA de Render.
-  - Hasta 2026-12-07 el `.env` local apuntaba a producción; revisar a qué host apunta antes de correr tests o scripts.
+  - Desde 2026-12-07 el `.env` local apunta a desarrollo (las líneas de producción quedaron comentadas). Antes de correr tests o scripts, confirmar la base con `npx prisma migrate status`: tiene que decir `database "faktia"`, no `"facturador"`.
   - Los tests de integración y e2e corren contra la base de `DATABASE_URL` cuando `DATABASE_URL` está definida, y se saltean si no lo está. Crean empresas `E2E …` y las borran en el `afterAll`. Un test cortado a la mitad puede dejar restos.
-  - Para correr solo los unitarios: `env -u DATABASE_URL node node_modules/jest/bin/jest.js --ci`.
+  - `env -u DATABASE_URL` **no** evita los e2e: el cliente de Prisma vuelve a cargar el `.env` al importarse. Para correr solo los unitarios, pasar los archivos: `node node_modules/jest/bin/jest.js --ci --testPathIgnorePatterns "e2e|int\.spec"`.
   - Las migraciones se escriben a mano en `prisma/migrations/` y se aplican con `npx prisma migrate deploy`, **siempre con el OK del usuario**. Nunca usar `prisma migrate dev`, porque puede pedir resetear la base. Tienen que ser compatibles con el código desplegado (agregar o relajar, no romper).
 - **Padrón de ARCA:**
   - El de homologación es ficticio: faltan personas reales y las que aparecen tienen datos alterados. No sirve para validar ni para autocompletar.

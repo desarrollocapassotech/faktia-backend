@@ -1,4 +1,4 @@
-import { normalizarColor, parsearFormato, sanearFormato, textoPlano } from './formato';
+import { formatoEnLinea, normalizarColor, parsearFormato, sanearFormato, textoPlano } from './formato';
 
 describe('texto con formato limitado', () => {
   it('conserva negrita, cursiva, subrayado y colores de la paleta', () => {
@@ -50,5 +50,18 @@ describe('texto con formato limitado', () => {
   });
   it('texto plano para listados', () => {
     expect(textoPlano('<p><b>Techado</b> con chapa</p><p>Incluye canaletas</p>')).toBe('Techado con chapa\nIncluye canaletas');
+  });
+});
+
+describe('formato en una línea (observaciones)', () => {
+  it('sin formato queda texto plano, como antes', () => {
+    expect(formatoEnLinea('  Plazo de obra: {valor}.  ')).toBe('Plazo de obra: {valor}.');
+    expect(formatoEnLinea('<div>Materiales incluidos.</div>')).toBe('Materiales incluidos.');
+  });
+
+  it('con formato: HTML saneado sin <p> y con los renglones unidos', () => {
+    expect(formatoEnLinea('<div>La cotización adjunta <b><span style="color:#a3352b">NO</span></b> incluye</div><div>IVA 21%.</div><script>x</script>')).toBe(
+      'La cotización adjunta <span class="c-rojo"><b>NO</b></span> incluye IVA 21%.',
+    );
   });
 });

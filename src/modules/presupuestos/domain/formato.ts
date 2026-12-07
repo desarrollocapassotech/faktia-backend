@@ -183,6 +183,17 @@ export function sanearFormato(entrada: string): string {
   return serializarFormato(parsearFormato(entrada));
 }
 
+/**
+ * Formato en una sola línea (observaciones y sus valores): el HTML saneado sin el <p> de afuera y con
+ * los párrafos unidos por un espacio. Sin formato queda texto plano, como se guardaba antes.
+ */
+export function formatoEnLinea(entrada: string): string {
+  if (!/<[a-z!/]/i.test(entrada)) return entrada.trim();
+  const tramos = parsearFormato(entrada).reduce<Tramo[]>((acc, p, i) => (i ? [...acc, { texto: ' ' }, ...p] : [...p]), []);
+  if (tramos.every((t) => !t.negrita && !t.cursiva && !t.subrayado && !t.color)) return tramos.map((t) => t.texto).join('').trim();
+  return serializarFormato([tramos]).replace(/^<p>/, '').replace(/<\/p>$/, '');
+}
+
 /** Texto sin formato (para listados y búsquedas). */
 export function textoPlano(html: string): string {
   return parsearFormato(html)

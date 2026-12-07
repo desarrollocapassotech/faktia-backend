@@ -170,12 +170,29 @@ export class ProyectosService {
       .filter((m) => m.origen === 'COMPROBANTE')
       .map((m) => ({ id: m.id, concepto: m.concepto, numero: m.numero, comprobanteId: m.comprobanteId, fecha: aYmd(m.fecha), importe: dinero(m.importe.toString()) }));
     const totalEntregado = entregas.filter((e) => !e.anulado).reduce((acc, e) => acc.plus(e.importe), cero());
+    // Próximo vencimiento: lo exigible que todavía no venció (lo no certificado nunca vence).
+    const porVencer = hitos
+      .flatMap((h) =>
+        h.porCertificacion
+          ? h.certificaciones.filter((c) => !c.vencido && c.fechaVencimiento && Number(c.pendiente) > 0).map((c) => ({ fecha: c.fechaVencimiento as string, importe: c.pendiente }))
+          : !h.vencido && h.fechaVencimiento && Number(h.exigible) > 0
+            ? [{ fecha: h.fechaVencimiento, importe: h.exigible }]
+            : [],
+      )
+      .concat(cargos.filter((c) => !c.vencido && c.fechaVencimiento && Number(c.pendiente) > 0).map((c) => ({ fecha: c.fechaVencimiento as string, importe: c.pendiente })))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const proximoVencimiento = porVencer.length
+      ? { fecha: porVencer[0].fecha, importe: dinero(porVencer.filter((x) => x.fecha === porVencer[0].fecha).reduce((acc, x) => acc.plus(x.importe), cero())) }
+      : null;
     const adicionales = cargos.reduce((acc, c) => acc.plus(c.importe), cero());
+    // Parte de los cargos que viene de facturas y notas de débito (el IVA en "más IVA", el total sin acordado).
+    const ivaFacturado = cargos.filter((c) => c.origen === 'COMPROBANTE').reduce((acc, c) => acc.plus(c.importe), cero());
 
     return {
       saldos: {
         montoAcordado: p.montoAcordado ? dinero(p.montoAcordado.toString()) : null,
         adicionales: dinero(adicionales),
+        ivaFacturado: dinero(ivaFacturado),
         totalEntregado: dinero(totalEntregado),
         saldo: dinero(s.saldo),
         saldoExigible: dinero(s.saldoExigible),
@@ -186,6 +203,7 @@ export class ProyectosService {
             .concat(cargos.filter((c) => c.vencido).map((c) => c.pendiente))
             .reduce((acc, x) => acc.plus(x), cero()),
         ),
+        proximoVencimiento,
       },
       hitos,
       cargos,
@@ -201,6 +219,7 @@ export class ProyectosService {
         tenantId,
         ...(q.clienteId ? { clienteId: q.clienteId } : {}),
         ...(q.estado ? { estado: q.estado } : {}),
+        ...(q.moneda ? { moneda: q.moneda } : {}),
         ...(q.q?.trim()
           ? {
               OR: [
@@ -594,6 +613,7 @@ export class ProyectosService {
       montoAcordado: c.saldos.montoAcordado,
       modoIva: p.modoIva,
       adicionales: c.saldos.adicionales,
+      ivaFacturado: c.saldos.ivaFacturado,
       entregas: c.entregas
         .filter((e) => !e.anulado)
         .map((e) => ({

@@ -13,8 +13,13 @@ export interface EstadoProyectoRecibo {
   moneda: 'ARS' | 'USD';
   montoAcordado: string | null;
   modoIva: 'MAS_IVA' | 'ACORDADO_FINAL';
-  /** Trabajos adicionales y otros cargos del proyecto (sin los hitos). */
+  /** Trabajos adicionales y otros cargos del proyecto (sin los hitos), incluidas las facturas. */
   adicionales: string;
+  /**
+   * Parte de `adicionales` que viene de facturas y notas de débito. Los recibos guardados antes de este
+   * campo no lo tienen: para ellos se muestra el PDF como antes.
+   */
+  ivaFacturado?: string;
   entregas: Array<{
     fecha: string;
     descripcion: string;
@@ -42,10 +47,21 @@ export function seccionesDeEstado(e: EstadoProyectoRecibo): SeccionRecibo[] {
   const $ = (v: string) => formatearImporte(v, e.moneda);
   const secciones: SeccionRecibo[] = [];
   const resumen: SeccionRecibo['filas'] = [];
+  // "(más IVA)" solo cuando ya hay facturas en la obra: una obra sin facturar (por ejemplo, un trabajo sin
+  // factura) no lo aclara, como los recibos que hacía Ale a mano.
+  const conFacturas = e.ivaFacturado === undefined || Number(e.ivaFacturado) > 0;
   if (e.montoAcordado !== null) {
-    resumen.push({ texto: `Monto acordado${e.modoIva === 'MAS_IVA' ? ' (más IVA)' : ''}`, importe: $(e.montoAcordado) });
+    resumen.push({ texto: `Monto acordado${e.modoIva === 'MAS_IVA' && conFacturas ? ' (más IVA)' : ''}`, importe: $(e.montoAcordado) });
   }
-  if (Number(e.adicionales) > 0) resumen.push({ texto: 'Adicionales y otros cargos', importe: $(e.adicionales) });
+  if (e.ivaFacturado === undefined) {
+    if (Number(e.adicionales) > 0) resumen.push({ texto: 'Adicionales y otros cargos', importe: $(e.adicionales) });
+  } else {
+    const soloAdicionales = Number(e.adicionales) - Number(e.ivaFacturado);
+    if (soloAdicionales > 0) resumen.push({ texto: 'Adicionales', importe: $(soloAdicionales.toFixed(2)) });
+    if (Number(e.ivaFacturado) > 0) {
+      resumen.push({ texto: e.montoAcordado !== null && e.modoIva === 'MAS_IVA' ? 'IVA facturado' : 'Facturado', importe: $(e.ivaFacturado) });
+    }
+  }
   if (resumen.length) {
     secciones.push({ titulo: `${e.etiqueta}: ${e.nombre}${e.ubicacion ? ` (${e.ubicacion})` : ''}`, filas: resumen });
   }
@@ -59,7 +75,11 @@ export function seccionesDeEstado(e: EstadoProyectoRecibo): SeccionRecibo[] {
     });
   }
   const saldo: SeccionRecibo['filas'] = [{ texto: 'Saldo pendiente', importe: $(e.saldo), destacado: true }];
-  for (const p of e.pendientes) {
+  // Un único pendiente igual al saldo y sin vencimiento (el hito "Monto acordado" de una obra sin plan)
+  // no agrega nada: repetiría el saldo con otro nombre.
+  const unicoIgualAlSaldo =
+    e.pendientes.length === 1 && !e.pendientes[0].vencimiento && !e.pendientes[0].aCertificar && Number(e.pendientes[0].importe) === Number(e.saldo);
+  for (const p of unicoIgualAlSaldo ? [] : e.pendientes) {
     saldo.push({
       texto: p.aCertificar ? `${p.descripcion} (a certificar)` : p.descripcion,
       detalle: p.vencimiento ? `Vence ${fechaAr(p.vencimiento)}` : undefined,

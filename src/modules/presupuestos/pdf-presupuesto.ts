@@ -54,6 +54,19 @@ export function textoObservacion(o: { texto: string; valor?: string }): string {
   return o.valor ? `${o.texto} ${o.valor}` : o.texto;
 }
 
+const conEtiquetas = (t: string) => /<[a-z!/]/i.test(t);
+const escaparHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Observación para el PDF: texto plano si ni el texto ni el valor tienen formato (como antes); si alguno
+ * lo tiene, un párrafo con los tramos de los dos.
+ */
+export function observacionParaPdf(o: { texto: string; valor?: string }): string | ParrafoPdf[] {
+  if (!conEtiquetas(o.texto) && !conEtiquetas(o.valor ?? '')) return textoObservacion(o);
+  const html = (t: string) => (conEtiquetas(t) ? t : escaparHtml(t));
+  return aParrafosPdf(textoObservacion({ texto: html(o.texto), valor: o.valor === undefined ? undefined : html(o.valor) }));
+}
+
 export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<EstiloDocumento, 'leyenda'>, etiquetaProyecto: string): Promise<Buffer> {
   const $ = (v: string) => `${p.moneda === 'USD' ? 'US$' : '$'} ${numero(v)}`;
   const doc = new DocumentoPdf({ ...estilo, leyenda: 'Presupuesto. No válido como factura.' }, `Presupuesto ${p.numero}`);
@@ -125,7 +138,7 @@ export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<
   doc.totales(filas);
 
   if (p.notas) doc.texto(aParrafosPdf(p.notas));
-  const observaciones = [...(p.ivaModo === 'NO_INCLUYE' ? ['Los precios no incluyen IVA.'] : []), ...p.observaciones.map(textoObservacion)];
+  const observaciones = [...(p.ivaModo === 'NO_INCLUYE' ? ['Los precios no incluyen IVA.'] : []), ...p.observaciones.map(observacionParaPdf)];
   if (observaciones.length) {
     doc.subtitulo('Observaciones');
     doc.lista(observaciones);

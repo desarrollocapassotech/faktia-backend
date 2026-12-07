@@ -29,4 +29,30 @@ describe('estado de la obra en el recibo', () => {
     expect(saldo.filas[0]).toMatchObject({ texto: 'Saldo pendiente', importe: '$ 14.705.000,00', destacado: true });
     expect(saldo.filas[1].texto).toBe('Según avance de obra (a certificar)');
   });
+
+  it('sin facturas en la obra no aclara "(más IVA)"; con IVA facturado, sí, y lo muestra aparte', () => {
+    expect(seccionesDeEstado({ ...estado, ivaFacturado: '0.00' })[0].filas[0].texto).toBe('Monto acordado');
+    const [obra] = seccionesDeEstado({ ...estado, adicionales: '1500000.00', ivaFacturado: '1050000.00' });
+    expect(obra.filas.map((f) => [f.texto, f.importe])).toEqual([
+      ['Monto acordado (más IVA)', '$ 17.300.000,00'],
+      ['Adicionales', '$ 450.000,00'],
+      ['IVA facturado', '$ 1.050.000,00'],
+    ]);
+  });
+
+  it('Wilson Carrillo: un único pendiente igual al saldo no se repite', () => {
+    const carrillo: EstadoProyectoRecibo = {
+      ...estado,
+      nombre: 'Tinglado',
+      moneda: 'USD',
+      montoAcordado: '9657.00',
+      ivaFacturado: '0.00',
+      totalEntregado: '7900.00',
+      saldo: '1757.00',
+      pendientes: [{ descripcion: 'Monto acordado', importe: '1757.00', vencimiento: null }],
+    };
+    const secciones = seccionesDeEstado(carrillo);
+    expect(secciones[0].filas[0].texto).toBe('Monto acordado');
+    expect(secciones[2].filas).toEqual([{ texto: 'Saldo pendiente', importe: 'US$ 1.757,00', destacado: true }]);
+  });
 });

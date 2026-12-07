@@ -179,6 +179,10 @@ export class ListarProyectosQuery {
   estado?: EstadoProyecto;
 
   @IsOptional()
+  @IsEnum(Moneda)
+  moneda?: Moneda;
+
+  @IsOptional()
   @IsString()
   @MaxLength(100)
   q?: string;

@@ -85,13 +85,13 @@ export class ObservacionElegidaDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
-  @MaxLength(500)
+  @MaxLength(3000)
   texto: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(300)
+  @MaxLength(2000)
   valor?: string;
 }
 
@@ -246,7 +246,7 @@ export class ObservacionCatalogoDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty({ message: 'Falta el texto.' })
-  @MaxLength(500)
+  @MaxLength(3000)
   texto: string;
 
   @IsOptional()
@@ -256,7 +256,7 @@ export class ObservacionCatalogoDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(300)
+  @MaxLength(2000)
   valorSugerido?: string;
 
   @IsOptional()

@@ -4,6 +4,13 @@ import { PresupuestosService } from '../src/modules/presupuestos';
 import type { PrismaService } from '../src/shared/prisma/prisma.service';
 import { cargarEjemploMateriales } from './datos-ejemplo-ale-materiales';
 
+/** Fecha (YYYY-MM-DD, hora de Argentina) de hace n días: los presupuestos vencen solos, así que no van con fecha fija. */
+const haceDias = (n: number): string => {
+  const hoy = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()) + 'T00:00:00Z');
+  hoy.setUTCDate(hoy.getUTCDate() - n);
+  return hoy.toISOString().slice(0, 10);
+};
+
 /** Presupuestos (y materiales) de ejemplo con los casos del doc. */
 export async function cargarEjemploPresupuestosYMateriales(
   app: INestApplicationContext,
@@ -14,7 +21,7 @@ export async function cargarEjemploPresupuestosYMateriales(
   await presupuestos.cargarBibliotecaInicial(auth.tenantId);
   const diego = await presupuestos.crear(auth, {
     clienteId: ids.diego,
-    fecha: '2026-11-20',
+    fecha: haceDias(5),
     titulo: 'Portón corredizo y rejas',
     lugar: 'General Ramírez',
     moneda: 'ARS',
@@ -30,7 +37,7 @@ export async function cargarEjemploPresupuestosYMateriales(
   await presupuestos.cambiarEstado(auth.tenantId, diego.id, 'ENVIADO');
   await presupuestos.crear(auth, {
     clienteId: ids.muni,
-    fecha: '2026-11-26',
+    fecha: haceDias(2),
     titulo: 'Reparación de techos del corralón',
     lugar: 'Corralón municipal',
     moneda: 'ARS',
@@ -43,8 +50,7 @@ export async function cargarEjemploPresupuestosYMateriales(
   });
   const lar = await presupuestos.crear(auth, {
     clienteId: ids.lar,
-    fecha: '2026-10-01',
-    fechaVencimiento: '2026-10-16',
+    fecha: haceDias(10),
     titulo: 'Galpón sucursal Costa Doll',
     lugar: 'Costa Doll, Entre Ríos',
     moneda: 'ARS',

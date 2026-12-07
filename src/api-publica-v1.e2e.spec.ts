@@ -12,6 +12,7 @@ import type { AddressInfo } from 'net';
 import { AppModule } from './app.module';
 import {
   ARCA_GATEWAY,
+  PadronService,
   type ArcaGateway,
   type CredencialesArca,
   type SolicitudCae,
@@ -90,6 +91,9 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     const modulo = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ARCA_GATEWAY)
       .useValue(new ArcaFalso())
+      // Sin el padrón de plataforma: con PADRON_* en el .env local consultaría el padrón real de ARCA.
+      .overrideProvider(PadronService)
+      .useValue({ configurado: () => false })
       .compile();
     app = modulo.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');

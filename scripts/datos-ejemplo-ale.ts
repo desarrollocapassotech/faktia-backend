@@ -66,6 +66,7 @@ async function main() {
     const auth: AuthContext = { tenantId: tenant.id, tipo: 'usuario', usuarioId: usuario.id, scopes: [], modulos: tenant.modulosHabilitados };
 
     const clientes = app.get(ClientesService);
+    // CUIT de ejemplo: válido, pero en el padrón es de otra empresa. En la empresa real de Ale se carga el de LAR.
     const lar = await clientes.crear(tenant.id, {
       razonSocial: 'La Agrícola Regional Coop. Ltda.',
       tipoDocumento: 'CUIT',
@@ -73,9 +74,15 @@ async function main() {
       condicionIva: 'RESPONSABLE_INSCRIPTO',
       domicilio: 'Crespo, Entre Ríos',
     });
-    const muni = await clientes.crear(tenant.id, { razonSocial: 'Municipalidad de General Ramírez', tipoDocumento: 'CONSUMIDOR_FINAL', numeroDocumento: '', condicionIva: 'EXENTO', domicilio: 'General Ramírez' });
-    const diego = await clientes.crear(tenant.id, { razonSocial: 'Diego Streck', tipoDocumento: 'CONSUMIDOR_FINAL', numeroDocumento: '', condicionIva: 'CONSUMIDOR_FINAL', domicilio: 'General Ramírez' });
-    const wilson = await clientes.crear(tenant.id, { razonSocial: 'Wilson Carrillo', tipoDocumento: 'CONSUMIDOR_FINAL', numeroDocumento: '', condicionIva: 'CONSUMIDOR_FINAL' });
+    const muni = await clientes.crear(tenant.id, {
+      razonSocial: 'Municipalidad de General Ramírez',
+      tipoDocumento: 'CUIT',
+      numeroDocumento: '33999053659',
+      condicionIva: 'EXENTO',
+      domicilio: 'Sarmiento 51 – General Ramírez – Entre Ríos',
+    });
+    const diego = await clientes.crear(tenant.id, { razonSocial: 'Diego Streck', tipoDocumento: 'CONSUMIDOR_FINAL', numeroDocumento: '', condicionIva: 'CONSUMIDOR_FINAL', domicilio: 'Berutti 172 – General Ramírez' });
+    const wilson = await clientes.crear(tenant.id, { razonSocial: 'Wilson Carrillo', tipoDocumento: 'CONSUMIDOR_FINAL', numeroDocumento: '', condicionIva: 'CONSUMIDOR_FINAL', domicilio: 'Ejido Crespo – Entre Ríos' });
 
     const proyectos = app.get(ProyectosService);
     const costaDoll = await proyectos.crear(auth, {

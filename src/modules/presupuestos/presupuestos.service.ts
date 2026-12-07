@@ -10,7 +10,7 @@ import { PrismaService } from '../../shared/prisma/prisma.service';
 import { formatearCuit } from '../../shared/util/cuit';
 import { ITEMS_INICIALES, OBSERVACIONES_INICIALES } from './biblioteca-inicial';
 import { asuntoPresupuesto, htmlPresupuesto, textoPresupuesto, type CorreoPresupuesto } from './domain/correo-presupuesto';
-import { sanearFormato, textoPlano } from './domain/formato';
+import { formatoEnLinea, sanearFormato, textoPlano } from './domain/formato';
 import {
   acordadoDesdePresupuesto,
   calcularTotales,
@@ -247,7 +247,10 @@ export class PresupuestosService {
       subtotal: totales.subtotal.toFixed(2),
       iva: totales.iva.toFixed(2),
       total: totales.total.toFixed(2),
-      observaciones: (dto.observaciones ?? []).map((o) => ({ texto: o.texto, ...(o.valor ? { valor: o.valor } : {}) })),
+      observaciones: (dto.observaciones ?? []).map((o) => {
+        const valor = o.valor ? formatoEnLinea(o.valor) : '';
+        return { texto: formatoEnLinea(o.texto), ...(valor ? { valor } : {}) };
+      }),
       notas,
       items,
     };
@@ -479,9 +482,9 @@ export class PresupuestosService {
         this.prisma.observacionCatalogo.create({
           data: {
             tenantId,
-            texto: dto.texto,
+            texto: formatoEnLinea(dto.texto),
             llevaValor: dto.llevaValor ?? dto.texto.includes('{valor}'),
-            valorSugerido: dto.valorSugerido || null,
+            valorSugerido: dto.valorSugerido ? formatoEnLinea(dto.valorSugerido) : null,
             porDefecto: dto.porDefecto ?? false,
             orden: dto.orden ?? 0,
             activo: dto.activo ?? true,
@@ -497,9 +500,9 @@ export class PresupuestosService {
         this.prisma.observacionCatalogo.updateMany({
           where: { tenantId, id },
           data: {
-            texto: dto.texto,
+            texto: dto.texto === undefined ? undefined : formatoEnLinea(dto.texto),
             llevaValor: dto.llevaValor,
-            valorSugerido: dto.valorSugerido === undefined ? undefined : dto.valorSugerido || null,
+            valorSugerido: dto.valorSugerido === undefined ? undefined : dto.valorSugerido ? formatoEnLinea(dto.valorSugerido) : null,
             porDefecto: dto.porDefecto,
             orden: dto.orden,
             activo: dto.activo,
