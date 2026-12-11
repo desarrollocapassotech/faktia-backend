@@ -75,6 +75,23 @@ export interface PlantillaPdfDatos {
   mostrarDuplicado: boolean;
 }
 
+/** Lo que el panel de administración ve de una empresa. */
+export interface EmpresaAdmin {
+  id: string;
+  slug: string;
+  nombreFantasia: string;
+  razonSocial: string | null;
+  cuit: string | null;
+  condicionIva: CondicionIva | null;
+  ambienteArca: AmbienteArca;
+  activo: boolean;
+  modulos: string[];
+  etiquetaProyecto: string;
+  etiquetaProyectoPlural: string;
+  datosFiscalesCompletos: boolean;
+  createdAt: Date;
+}
+
 /** Preferencias de la empresa que no son fiscales: etiquetas y defaults de los módulos. */
 export interface PreferenciasEmpresa {
   modulos: string[];
@@ -328,6 +345,77 @@ export class TenantsService {
     });
     if (!c) return null;
     return { certPem: descifrar(c.certCifrado), keyPem: descifrar(c.claveCifrada) };
+  }
+
+  // ── Panel de administración de Faktia ────────────────────────────────────
+
+  private vistaAdmin(t: Prisma.TenantGetPayload<object>): EmpresaAdmin {
+    return {
+      id: t.id,
+      slug: t.slug,
+      nombreFantasia: t.nombreFantasia,
+      razonSocial: t.razonSocial,
+      cuit: t.cuit,
+      condicionIva: t.condicionIva,
+      ambienteArca: t.ambienteArca,
+      activo: t.activo,
+      modulos: t.modulosHabilitados,
+      etiquetaProyecto: t.etiquetaProyecto,
+      etiquetaProyectoPlural: t.etiquetaProyectoPlural,
+      datosFiscalesCompletos: Boolean(t.razonSocial?.trim() && t.cuit && t.condicionIva && t.domicilioFiscal?.trim()),
+      createdAt: t.createdAt,
+    };
+  }
+
+  /** Todas las empresas (solo el panel de administración: no filtra por tenant a propósito). */
+  async listarEmpresas(filtro: { q?: string; estado?: 'activas' | 'suspendidas' }): Promise<EmpresaAdmin[]> {
+    const q = filtro.q?.trim();
+    const filas = await this.prisma.tenant.findMany({
+      where: {
+        ...(filtro.estado ? { activo: filtro.estado === 'activas' } : {}),
+        ...(q
+          ? {
+              OR: [
+                { nombreFantasia: { contains: q, mode: 'insensitive' } },
+                { razonSocial: { contains: q, mode: 'insensitive' } },
+                { slug: { contains: q.toLowerCase() } },
+                { cuit: { contains: q.replace(/\D/g, '') || q } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+    return filas.map((t) => this.vistaAdmin(t));
+  }
+
+  async obtenerEmpresa(id: string): Promise<EmpresaAdmin> {
+    const t = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!t) throw new NotFoundException('No encontramos esa empresa.');
+    return this.vistaAdmin(t);
+  }
+
+  /**
+   * Cambios del administrador: nombre, suspensión (una empresa suspendida no entra ni por sesión ni
+   * por API key), módulos contratados y etiquetas de proyecto.
+   */
+  async actualizarEmpresa(
+    id: string,
+    datos: { nombreFantasia?: string; activo?: boolean; modulos?: string[]; etiquetaProyecto?: string; etiquetaProyectoPlural?: string },
+  ): Promise<EmpresaAdmin> {
+    await this.obtenerEmpresa(id);
+    const t = await this.prisma.tenant.update({
+      where: { id },
+      data: {
+        nombreFantasia: datos.nombreFantasia?.trim(),
+        activo: datos.activo,
+        modulosHabilitados: datos.modulos,
+        etiquetaProyecto: datos.etiquetaProyecto?.trim(),
+        etiquetaProyectoPlural: datos.etiquetaProyectoPlural?.trim(),
+      },
+    });
+    return this.vistaAdmin(t);
   }
 
   // ── Preferencias ─────────────────────────────────────────────────────────

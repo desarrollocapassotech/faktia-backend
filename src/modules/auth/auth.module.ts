@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { AccesoService } from './acceso.service';
+import { AdminAuthController } from './admin-auth.controller';
+import { AdminAuthService } from './admin-auth.service';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
@@ -25,13 +27,14 @@ import { UsuariosService } from './usuarios.service';
       }),
     }),
   ],
-  controllers: [AuthController, IntegracionesController, AccesoController],
+  controllers: [AuthController, IntegracionesController, AccesoController, AdminAuthController],
   providers: [
     AuthService,
     IntegracionesService,
     AccesoService,
     FirebaseFederacionService,
     UsuariosService,
+    AdminAuthService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   exports: [UsuariosService],

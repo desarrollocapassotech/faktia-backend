@@ -21,3 +21,9 @@ export interface SesionJwtPayload {
   tid: string; // tenantId
   tv: number; // tokenVersion del usuario al emitir
 }
+
+/** Sesión de un administrador de Faktia (panel /admin). No tiene empresa: nunca se mezcla con AuthContext. */
+export interface AdminContext {
+  administradorId: string;
+  email: string;
+}

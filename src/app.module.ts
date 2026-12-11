@@ -4,6 +4,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { HealthController } from './health.controller';
+import { AdminModule } from './modules/admin';
 import { ApiPublicaModule } from './modules/api-publica';
 import { AvisosModule } from './modules/avisos';
 import { AuthModule } from './modules/auth';
@@ -41,6 +42,7 @@ import { PrismaModule } from './shared/prisma/prisma.module';
     AvisosModule,
     PresupuestosModule,
     MaterialesModule,
+    AdminModule,
   ],
   controllers: [HealthController],
 })
