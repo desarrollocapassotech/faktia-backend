@@ -178,6 +178,7 @@ Regla: un módulo solo importa **el `index.ts` público** de otro (interfaces + 
 | `cuenta-corriente` | Movimientos DEBE/HABER, imputaciones, saldos total y exigible. Incluye **proyectos** (obras): plan de pagos (hitos), certificaciones, IVA de facturas por obra, tipo de cambio, entregas | `CuentaCorrienteService`, `ProyectosService`, `PROVEEDOR_COTIZACION`, `HitoDto` | `clientes`, `comprobantes`, `recibos`, `tenants`, `arca` (cotización) |
 | `avisos` | Resumen diario de vencimientos por email | `AvisosService` | `auth` (`UsuariosService`), `clientes`, `cuenta-corriente`, `tenants`, `shared/email` |
 | `presupuestos` | Presupuestos (P-0000001), biblioteca de ítems, catálogo de observaciones, texto con formato, PDF, obra desde aceptado | `PresupuestosService`, `generarPdfPresupuesto` | `clientes`, `cuenta-corriente` (proyectos), `tenants` |
+| `admin` | Panel de administración de Faktia: empresas, módulos contratados, suspensión y accesos de usuarios, con registro de acciones | — (solo controller `/admin/*`) | `auth` (`UsuariosService`, `@SoloAdministrador`), `tenants` |
 | `materiales` | Proveedores, catálogo de materiales, listados por obra con PDF | `MaterialesService`, `generarPdfListado` | `tenants` |
 
 Módulos por empresa: `Tenant.modulosHabilitados` (`src/shared/modulos/modulos.ts`). Cada controller se marca con `@Modulo('…')` y el `AuthGuard` responde 403 si la empresa no lo tiene (sesión o API key). El frontend arma el menú con los módulos del perfil (`GET /auth/me`).
@@ -1342,4 +1343,13 @@ Puerto `EmailPort` (`shared/email`) con adaptador SMTP (nodemailer) y uno que so
 ### D12. Materiales
 
 Proveedores y catálogo genéricos (costo y venta, cada uno en pesos o dólares). Los listados copian nombre, unidad y precios; totales por moneda; el catálogo nuevo no cambia listados anteriores (salvo "actualizar precios", a pedido). Sin stock ni cálculo de cantidades.
+
+### D13. Panel de administración de Faktia
+
+- Administradores de plataforma en `administradores_plataforma` (no pertenecen a ninguna empresa). Se crean con `npm run crear-admin` (contraseña por `NUEVA_PASSWORD`).
+- Sesión propia: `POST /admin/auth/login` emite un JWT firmado con una clave derivada de `JWT_SECRET`, distinta de la de las empresas, así un token no sirve del otro lado. Las rutas del panel llevan `@SoloAdministrador()` y el `AuthGuard` las resuelve antes que las de empresa.
+- El módulo `admin` no toca tablas ajenas: usa `TenantsService` (listar, ver, actualizar empresas) y `UsuariosService` de `auth` (usuarios, contraseñas temporales, cierre de sesiones, alta de empresa con su primer usuario en un solo INSERT). Solo es dueño de `acciones_admin`, el registro de quién cambió qué.
+- Contraseñas temporales: las genera el servidor (16 caracteres sin ambiguos), se devuelven una sola vez y no se guardan en claro. Restablecer, desactivar o cerrar sesiones incrementa `tokenVersion`.
+- Suspender una empresa (`activo = false`) corta sesiones y API keys sin borrar datos.
+- Frontend: `/admin/*` con su propio proveedor de sesión (`src/admin/`), clave de almacenamiento aparte y su propio manejo de 401.
 

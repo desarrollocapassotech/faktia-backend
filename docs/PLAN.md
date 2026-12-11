@@ -275,6 +275,10 @@ Implementación de `docs/DOC_FUNCIONAL.md` para el primer cliente (Ale Herrería
 
 Para retomar: Postgres local (`initdb` + `pg_ctl`, usuario `faktia`), `.env` apuntando a él, `npx prisma migrate deploy` y `npx jest --ci`.
 
+### Panel de administración (2026-12-11)
+
+`/admin` en el frontend: empresas (alta con primer usuario y contraseña temporal, módulos contratados, etiquetas, suspender y reactivar), usuarios de cada empresa (alta, activar o desactivar, contraseña temporal nueva, cerrar sesiones) y registro de acciones. Migración `20261211120000_panel_admin` (sin aplicar en Neon). Crear el primer administrador: `NUEVA_PASSWORD='…' npm run crear-admin -- --email <email>`. E2E `src/panel-admin.e2e.spec.ts`.
+
 ## 4. Datos operativos
 
 - **Neon:** proyecto `facturador` (id `rough-mud-84399020`), organización CapassoTech, región `aws-sa-east-1`. Ramas `production` y `develop` (`br-divine-pine-b6bacfps`). El `.env` del backend apunta a `develop`.
