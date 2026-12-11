@@ -1,10 +1,11 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import type { AuthContext } from './auth-context';
+import type { AdminContext, AuthContext } from './auth-context';
 import { AuthService } from './auth.service';
 import type { Scope } from './claves';
-import { API_KEY_SCOPES, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
+import { ADMIN_KEY, API_KEY_SCOPES, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
+import { AdminAuthService } from './admin-auth.service';
 import { MODULO_DESHABILITADO, type ModuloFaktia } from '../../shared/modulos/modulos';
 import { FirebaseFederacionService } from './firebase-federacion.service';
 import { IntegracionesService } from './integraciones.service';
@@ -22,6 +23,7 @@ export class AuthGuard implements CanActivate {
     private readonly authService: AuthService,
     private readonly integraciones: IntegracionesService,
     private readonly federacion: FirebaseFederacionService,
+    private readonly adminAuth: AdminAuthService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -29,7 +31,15 @@ export class AuthGuard implements CanActivate {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets);
     if (isPublic === true) return true;
 
-    const request = context.switchToHttp().getRequest<Request & { auth?: AuthContext }>();
+    const request = context.switchToHttp().getRequest<Request & { auth?: AuthContext; admin?: AdminContext }>();
+
+    // Panel de administración: solo la sesión de un administrador de Faktia.
+    if (this.reflector.getAllAndOverride<boolean>(ADMIN_KEY, targets) === true) {
+      const bearer = request.headers.authorization;
+      if (!bearer?.startsWith('Bearer ')) throw new UnauthorizedException('Falta la sesión de administrador.');
+      request.admin = await this.adminAuth.validar(bearer.slice('Bearer '.length).trim());
+      return true;
+    }
     const scopes = this.reflector.getAllAndOverride<Scope[] | undefined>(API_KEY_SCOPES, targets);
 
     if (Array.isArray(scopes)) {

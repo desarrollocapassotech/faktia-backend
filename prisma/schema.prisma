@@ -1134,3 +1134,38 @@ model RenglonListado {
   @@index([tenantId, listadoId])
   @@map("renglones_listado")
 }
+
+// ─────────────────────────────── Administración de Faktia ───────────────────────────────
+
+/// Administrador de la plataforma (CapassoTech): gestiona empresas, módulos y accesos desde el panel
+/// /admin. No pertenece a ninguna empresa y su sesión no sirve en la app de las empresas (y al revés).
+model AdministradorPlataforma {
+  id           String    @id @default(cuid())
+  email        String    @unique // normalizado a minúsculas
+  nombre       String?
+  passwordHash String
+  activo       Boolean   @default(true)
+  tokenVersion Int       @default(0) // incrementar invalida sus sesiones
+  ultimoAcceso DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  acciones AccionAdmin[]
+
+  @@map("administradores_plataforma")
+}
+
+/// Registro de lo que hace un administrador sobre una empresa (alta, módulos, suspensión, accesos).
+/// `tenantId` sin FK: el registro queda aunque la empresa se borre.
+model AccionAdmin {
+  id              String                  @id @default(cuid())
+  administradorId String
+  administrador   AdministradorPlataforma @relation(fields: [administradorId], references: [id], onDelete: Restrict)
+  tenantId        String?
+  accion          String // empresa.crear | empresa.actualizar | usuario.crear | usuario.restablecer-password…
+  detalle         Json?
+  createdAt       DateTime                @default(now())
+
+  @@index([tenantId, createdAt])
+  @@map("acciones_admin")
+}

@@ -271,6 +271,12 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     ['POST', '/listados-materiales', { titulo: 'x', fecha: '2026-09-29', precios: 'NINGUNO', proveedorId: a.proveedor, renglones: [] }],
     ['POST', '/listados-materiales', { titulo: 'x', fecha: '2026-09-29', precios: 'NINGUNO', proyectoId: a.proyecto, renglones: [] }],
     ['POST', '/materiales', { nombre: 'x', unidad: 'x', proveedorId: a.proveedor }],
+    // El panel de administración no acepta la sesión de una empresa.
+    ['GET', '/admin/empresas'],
+    ['GET', `/admin/empresas/${tenants[0]}`],
+    ['PATCH', `/admin/empresas/${tenants[0]}`, { activo: false }],
+    ['POST', `/admin/empresas/${tenants[0]}/usuarios`, { email: 'intruso@e2e.test' }],
+    ['POST', '/admin/empresas', { nombreFantasia: 'x', modulos: [], email: 'x@e2e.test' }],
     // Un proyecto de B no puede ser de un cliente de A; ni un comprobante o movimiento de B, de un proyecto de A.
     ['POST', '/proyectos', { clienteId: a.cliente, nombre: 'x' }],
     ['POST', '/cuenta-corriente/movimientos', { clienteId: a.cliente, proyectoId: a.proyecto, tipo: 'HABER', concepto: 'x', fecha: '2026-09-29', moneda: 'ARS', importe: '1' }],

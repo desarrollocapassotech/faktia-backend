@@ -2,7 +2,8 @@ import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@ne
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from './auth.guard';
 import type { AuthService } from './auth.service';
-import { API_KEY_SCOPES, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
+import { ADMIN_KEY, API_KEY_SCOPES, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
+import type { AdminAuthService } from './admin-auth.service';
 import type { FirebaseFederacionService } from './firebase-federacion.service';
 import type { IntegracionesService } from './integraciones.service';
 
@@ -15,10 +16,18 @@ function contexto(headers: Record<string, string>, request: Record<string, unkno
   } as unknown as ExecutionContext;
 }
 
-function reflector(meta: { publica?: boolean; scopes?: string[]; modulo?: string }) {
+function reflector(meta: { publica?: boolean; scopes?: string[]; modulo?: string; admin?: boolean }) {
   return {
     getAllAndOverride: (key: string) =>
-      key === IS_PUBLIC_KEY ? meta.publica : key === API_KEY_SCOPES ? meta.scopes : key === MODULO_KEY ? meta.modulo : undefined,
+      key === IS_PUBLIC_KEY
+        ? meta.publica
+        : key === API_KEY_SCOPES
+          ? meta.scopes
+          : key === MODULO_KEY
+            ? meta.modulo
+            : key === ADMIN_KEY
+              ? meta.admin
+              : undefined,
   } as unknown as Reflector;
 }
 
@@ -42,8 +51,14 @@ describe('AuthGuard', () => {
         : null,
     ),
   } as unknown as FirebaseFederacionService;
-  const guard = (meta: { publica?: boolean; scopes?: string[]; modulo?: string }) =>
-    new AuthGuard(reflector(meta), authService, integraciones, federacion);
+  const adminAuth = {
+    validar: jest.fn(async (token: string) => {
+      if (token !== 'admin-ok') throw new UnauthorizedException();
+      return { administradorId: 'a1', email: 'admin@faktia.test' };
+    }),
+  } as unknown as AdminAuthService;
+  const guard = (meta: { publica?: boolean; scopes?: string[]; modulo?: string; admin?: boolean }) =>
+    new AuthGuard(reflector(meta), authService, integraciones, federacion, adminAuth);
 
   it('deja pasar rutas @Public() sin header', async () => {
     await expect(guard({ publica: true }).canActivate(contexto({}))).resolves.toBe(true);
@@ -57,6 +72,19 @@ describe('AuthGuard', () => {
     const request: Record<string, unknown> = {};
     await guard({}).canActivate(contexto({ authorization: 'Bearer ok' }, request));
     expect(request.auth).toMatchObject({ tenantId: 't1', usuarioId: 'u1' });
+  });
+
+  describe('panel de administración (@SoloAdministrador)', () => {
+    it('acepta la sesión de un administrador y no arma AuthContext', async () => {
+      const request: Record<string, unknown> = {};
+      await guard({ admin: true }).canActivate(contexto({ authorization: 'Bearer admin-ok' }, request));
+      expect(request.admin).toMatchObject({ administradorId: 'a1' });
+      expect(request.auth).toBeUndefined();
+    });
+    it('rechaza la sesión de una empresa y la API key', async () => {
+      await expect(guard({ admin: true }).canActivate(contexto({ authorization: 'Bearer ok' }))).rejects.toThrow(UnauthorizedException);
+      await expect(guard({ admin: true }).canActivate(contexto({ 'x-api-key': 'fct_buena' }))).rejects.toThrow(UnauthorizedException);
+    });
   });
 
   describe('módulos por empresa (@Modulo)', () => {

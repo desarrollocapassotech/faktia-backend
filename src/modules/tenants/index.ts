@@ -6,6 +6,7 @@ export {
   type EmisorDatos,
   type PlantillaPdfDatos,
   type PreferenciasEmpresa,
+  type EmpresaAdmin,
 } from './tenants.service';
 export { CredencialesArcaProvider } from './credenciales-arca.provider';
 export { TarifasService, type TarifaVigente } from './tarifas.service';
