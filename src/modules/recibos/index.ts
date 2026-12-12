@@ -6,6 +6,7 @@ export {
   type ReciboParaCuentaCorriente,
   type ReciboResumen,
   type ExtrasReciboProyecto,
+  type ExtrasRecibo,
 } from './recibos.service';
 export { type EstadoProyectoRecibo } from './estado-proyecto';
 export { CrearReciboDto, GenerarReciboDto } from './dto/recibos.dto';

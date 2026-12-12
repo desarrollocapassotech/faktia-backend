@@ -18,6 +18,7 @@ import {
   type SolicitudCae,
 } from './modules/arca';
 import { sha256Hex } from './modules/auth/claves';
+import { CuentaCorrienteService } from './modules/cuenta-corriente';
 import { PrismaService } from './shared/prisma/prisma.service';
 import { cuitDePrueba } from './shared/testing/datos';
 
@@ -138,6 +139,9 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     await app?.close();
     if (tenantId) {
       await prisma.arcaLog.deleteMany({ where: { tenantId } });
+      await prisma.imputacionCuentaCorriente.deleteMany({ where: { tenantId } });
+      await prisma.movimientoCuentaCorriente.deleteMany({ where: { tenantId } });
+      await prisma.recibo.deleteMany({ where: { tenantId } });
       await prisma.comprobanteLinea.deleteMany({ where: { tenantId } });
       await prisma.itemFacturable.deleteMany({ where: { tenantId } });
       await prisma.comprobante.updateMany({ where: { tenantId }, data: { asociadoId: null } });
@@ -395,6 +399,65 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       total: '11.00',
     });
     expect(mal.status).toBe(400);
+  });
+
+  it('cobro: queda como recibo imputado a la factura en la cuenta corriente, una sola vez, y se anula', async () => {
+    const borrador = await api('POST', '/comprobantes', {
+      clienteId,
+      puntoVentaId,
+      fechaEmision: '2026-11-30',
+      concepto: 'SERVICIOS',
+      fechaServicioDesde: '2026-11-01',
+      fechaServicioHasta: '2026-11-30',
+      fechaVtoPago: '2026-12-15',
+      lineas: [{ descripcion: 'Desarrollo', cantidad: '10', unidad: 'HORA', precioUnitario: '100', alicuotaIva: '21' }],
+    });
+    const factura = await api('POST', `/comprobantes/${borrador.body.id}/emitir`, { version: borrador.body.version });
+    expect(factura.body).toMatchObject({ estado: 'EMITIDO', moneda: 'ARS' });
+
+    const pedido = {
+      referenciaExterna: 'cc-cobro-1',
+      fecha: '2026-12-10',
+      moneda: 'ARS',
+      total: '1500.00',
+      comprobantes: [{ comprobanteId: factura.body.id, importe: '1210.00' }],
+      medioPago: 'Transferencia',
+    };
+    const cobro = await api('POST', '/recibos/cobros', pedido);
+    expect(cobro).toMatchObject({
+      status: 200,
+      body: { referenciaExterna: 'cc-cobro-1', numero: null, fecha: '2026-12-10', moneda: 'ARS', total: '1500.00', clienteId, anulado: false },
+    });
+    // Reenviarlo (otra Idempotency-Key, misma referencia) devuelve el mismo cobro.
+    expect((await api('POST', '/recibos/cobros', pedido)).body.id).toBe(cobro.body.id);
+    expect(await prisma.recibo.count({ where: { tenantId } })).toBe(1);
+    // Se guarda con el origen de la integración.
+    expect((await prisma.recibo.findUniqueOrThrow({ where: { id: cobro.body.id } })).referenciaExterna).toBe('TRACKER:cc-cobro-1');
+
+    // La cuenta corriente lo toma: cancela la factura y el resto queda a favor del cliente.
+    const cc = app.get(CuentaCorrienteService);
+    await cc.sincronizar(tenantId);
+    const haber = await prisma.movimientoCuentaCorriente.findUniqueOrThrow({ where: { tenantId_reciboId: { tenantId, reciboId: cobro.body.id } } });
+    const debe = await prisma.movimientoCuentaCorriente.findUniqueOrThrow({ where: { tenantId_comprobanteId: { tenantId, comprobanteId: factura.body.id } } });
+    const imputaciones = await prisma.imputacionCuentaCorriente.findMany({ where: { tenantId, haberId: haber.id } });
+    expect(imputaciones.map((i) => [i.debeId, i.importe.toFixed(2)])).toEqual([[debe.id, '1210.00']]);
+
+    const leidos = await api('GET', '/recibos/cobros?referencia=cc-cobro-1&referencia=no-existe');
+    expect(leidos.body).toEqual([cobro.body]);
+
+    // Validaciones: factura que no existe, aplicado mayor a lo cobrado, referencia inválida.
+    expect((await api('POST', '/recibos/cobros', { ...pedido, referenciaExterna: 'cc-cobro-2', comprobantes: [{ comprobanteId: 'no-existe', importe: '1' }] })).status).toBe(400);
+    expect((await api('POST', '/recibos/cobros', { ...pedido, referenciaExterna: 'cc-cobro-2', total: '100.00' })).status).toBe(400);
+    expect((await api('POST', '/recibos/cobros', { ...pedido, referenciaExterna: 'con espacio' })).status).toBe(400);
+
+    const anulado = await api('POST', '/recibos/cobros/anular', { referenciaExterna: 'cc-cobro-1', motivo: 'Se cargó dos veces' });
+    expect(anulado).toMatchObject({ status: 200, body: { id: cobro.body.id, anulado: true } });
+    expect((await api('POST', '/recibos/cobros/anular', { referenciaExterna: 'cc-cobro-1', motivo: 'x' })).body.anulado).toBe(true);
+    expect((await api('POST', '/recibos/cobros/anular', { referenciaExterna: 'no-existe', motivo: 'x' })).status).toBe(404);
+
+    // La anulación revierte lo que cancelaba: la factura vuelve a quedar pendiente.
+    await cc.sincronizar(tenantId);
+    expect(await prisma.imputacionCuentaCorriente.count({ where: { tenantId, debeId: debe.id } })).toBe(0);
   });
 
   it('X-Usuario-Email inválido se rechaza', async () => {

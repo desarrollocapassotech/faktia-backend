@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -30,12 +32,15 @@ import {
 import { ImportacionesService, type ItemFacturableInput } from '../importaciones';
 import { GenerarReciboDto, RecibosService } from '../recibos';
 import { TenantsService } from '../tenants';
+import { armarCobro, claveCobro, CobroInvalidoError, cobroPublico, type ComprobanteParaCobro } from './cobros';
 import {
+  AnularCobroApiDto,
   BorradoresGeneradosDto,
   CargarItemsDto,
   ClientePublicoDto,
   ComprobantePublicoDto,
   ClienteVinculadoDto,
+  CobroPublicoDto,
   ComprobantesPaginadosDto,
   ConfiguracionPublicaDto,
   CrearClienteApiDto,
@@ -44,6 +49,7 @@ import {
   ItemPublicoDto,
   ListarComprobantesApiQuery,
   PadronDto,
+  RegistrarCobroApiDto,
   ResultadoCargaDto,
   VincularReferenciaDto,
 } from './dto/api-publica.dto';
@@ -417,5 +423,81 @@ export class V1Controller {
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(pdf);
+  }
+
+  @ApiOperation({
+    summary: 'Registrar un cobro',
+    description:
+      'Guarda un recibo de cobro (sin número) que cancela facturas o notas de débito emitidas de un mismo cliente. Lo toma la cuenta corriente de Faktia como un cobro cargado a mano. Es idempotente por `referenciaExterna`: reenviarla devuelve el cobro ya registrado. Si el cobro es en otra moneda que las facturas, `imputacion` dice lo que cancela en la moneda de ellas. Scope `comprobantes:write`.',
+  })
+  @ApiHeader(CLAVE_IDEMPOTENCIA)
+  @ApiOkResponse({ type: CobroPublicoDto })
+  @ApiKey('comprobantes:write')
+  @Idempotente()
+  @Post('recibos/cobros')
+  @HttpCode(200)
+  async registrarCobro(@CurrentAuth() auth: AuthContext, @Body() dto: RegistrarCobroApiDto): Promise<CobroPublicoDto> {
+    const origen = auth.origenIntegracion ?? 'API';
+    const clave = claveCobro(origen, dto.referenciaExterna);
+    const [ya] = await this.recibos.porReferencias(auth.tenantId, [clave]);
+    if (ya) return cobroPublico(origen, ya);
+
+    const encontrados = await Promise.all(
+      dto.comprobantes.map((c) =>
+        this.comprobantes.buscar(auth.tenantId, c.comprobanteId).catch((err: unknown) => {
+          if (err instanceof NotFoundException) return null;
+          throw err;
+        }),
+      ),
+    );
+    let armado: ReturnType<typeof armarCobro>;
+    try {
+      armado = armarCobro(dto, encontrados.filter((c): c is NonNullable<typeof c> => c !== null) as ComprobanteParaCobro[], clave);
+    } catch (err) {
+      if (err instanceof CobroInvalidoError) throw new BadRequestException(err.message);
+      throw err;
+    }
+    try {
+      return cobroPublico(origen, await this.recibos.crear(auth, armado.recibo, armado.extras));
+    } catch (err) {
+      // Dos pedidos con la misma referencia a la vez: el segundo devuelve el que quedó.
+      if (err instanceof ConflictException) {
+        const [otro] = await this.recibos.porReferencias(auth.tenantId, [clave]);
+        if (otro) return cobroPublico(origen, otro);
+      }
+      throw err;
+    }
+  }
+
+  @ApiOperation({
+    summary: 'Anular un cobro',
+    description:
+      'Anula el recibo de un cobro registrado por API: la cuenta corriente revierte lo que cancelaba. Si ya estaba anulado lo devuelve igual. Scope `comprobantes:write`.',
+  })
+  @ApiOkResponse({ type: CobroPublicoDto })
+  @ApiKey('comprobantes:write')
+  @Post('recibos/cobros/anular')
+  @HttpCode(200)
+  async anularCobro(@CurrentAuth() auth: AuthContext, @Body() dto: AnularCobroApiDto): Promise<CobroPublicoDto> {
+    const origen = auth.origenIntegracion ?? 'API';
+    const [r] = await this.recibos.porReferencias(auth.tenantId, [claveCobro(origen, dto.referenciaExterna)]);
+    if (!r) throw new NotFoundException('No hay un cobro con esa referencia.');
+    if (r.anuladoEn) return cobroPublico(origen, r);
+    return cobroPublico(origen, await this.recibos.anular(auth.tenantId, r.id, dto.motivo));
+  }
+
+  @ApiOperation({
+    summary: 'Cobros registrados por tus ids',
+    description: 'Hasta 200 (`?referencia=a&referencia=b`). Solo vuelven los que existen, anulados incluidos. Scope `comprobantes:read`.',
+  })
+  @ApiOkResponse({ type: [CobroPublicoDto] })
+  @ApiKey('comprobantes:read')
+  @Get('recibos/cobros')
+  async cobrosPorReferencia(@CurrentAuth() auth: AuthContext, @Query('referencia') referencia?: string | string[]): Promise<CobroPublicoDto[]> {
+    const refs = (Array.isArray(referencia) ? referencia : referencia ? [referencia] : []).slice(0, 200);
+    if (!refs.length) throw new BadRequestException('Indicá al menos una referencia (?referencia=…).');
+    const origen = auth.origenIntegracion ?? 'API';
+    const recibos = await this.recibos.porReferencias(auth.tenantId, refs.map((r) => claveCobro(origen, r)));
+    return recibos.map((r) => cobroPublico(origen, r));
   }
 }

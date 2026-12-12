@@ -665,6 +665,8 @@ model Recibo {
   // Anular no borra: la cuenta corriente revierte el cobro con un movimiento de anulación.
   anuladoEn             DateTime?
   motivoAnulacion       String?
+  // Cobro registrado por un sistema integrado (API pública): su id del cobro, para no repetirlo.
+  referenciaExterna     String?
   creadoPorId           String?
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
@@ -673,6 +675,7 @@ model Recibo {
 
   @@unique([tenantId, id])
   @@unique([tenantId, tipo, numero]) // Postgres permite múltiples NULL
+  @@unique([tenantId, referenciaExterna]) // idem: los recibos cargados a mano no tienen
   @@index([tenantId, fecha])
   @@index([tenantId, clienteId])
   @@index([tenantId, proyectoId])

@@ -128,6 +128,8 @@ const hayBase = Boolean(process.env.DATABASE_URL);
           contraparteNombre: 'Cliente A',
           contraparte: { nombre: 'Cliente A' },
           items: [{ descripcion: 'x', cantidad: '1', importe: '100' }],
+          // La misma referencia que usaría la API key de B (origen API): igual no la ve ni la toca.
+          referenciaExterna: 'API:cobro-a',
         },
       })
     ).id;
@@ -308,6 +310,8 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       ['GET', `/v1/clientes/${a.cliente}`],
       ['POST', `/v1/clientes/${a.cliente}/referencias`, { referenciaExterna: 'robada' }],
       ['PATCH', `/v1/clientes/${a.cliente}`, { razonSocial: 'Hackeado' }],
+      ['POST', '/v1/recibos/cobros', { referenciaExterna: 'cobro-b', fecha: '2026-09-29', moneda: 'ARS', total: '1', comprobantes: [{ comprobanteId: a.comprobante, importe: '1' }] }],
+      ['POST', '/v1/recibos/cobros/anular', { referenciaExterna: 'cobro-a', motivo: 'x' }],
     ];
     const pasaron: string[] = [];
     for (const [metodo, ruta, body] of intentos) {
@@ -336,7 +340,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       expect(r.status).toBe(200);
       if (idsA.some((id) => r.body.includes(id))) filtrados.push(ruta);
     }
-    for (const ruta of ['/v1/items?referencia=ref-a', '/v1/clientes', '/v1/comprobantes', '/v1/configuracion']) {
+    for (const ruta of ['/v1/items?referencia=ref-a', '/v1/clientes', '/v1/comprobantes', '/v1/configuracion', '/v1/recibos/cobros?referencia=cobro-a']) {
       const v1 = await http('GET', ruta, { key: keyB });
       expect(v1.status).toBe(200);
       if (idsA.some((id) => v1.body.includes(id))) filtrados.push(ruta);

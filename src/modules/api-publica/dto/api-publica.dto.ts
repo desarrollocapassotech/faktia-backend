@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
@@ -21,6 +22,9 @@ import {
 // a partir de estos tipos y de los comentarios /** … */ de cada propiedad.
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const MONTO = /^\d{1,13}(\.\d{1,2})?$/;
+/** Id de un cobro en tu sistema: letras, números y - _ . : / (hasta 100). */
+const REFERENCIA_COBRO = /^[A-Za-z0-9_\-.:/]{1,100}$/;
 
 // ── Entrada ────────────────────────────────────────────────────────────────
 
@@ -250,6 +254,85 @@ export class ListarComprobantesApiQuery {
   porPagina?: number;
 }
 
+// ── Cobros ─────────────────────────────────────────────────────────────────
+
+export class CobroComprobanteDto {
+  /** Id de la factura o nota de débito de Faktia (emitida) que cancela el cobro. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  comprobanteId: string;
+
+  /** Lo que el cobro cancela de ese comprobante, en la moneda del comprobante. */
+  @Matches(MONTO, { message: 'importe debe ser un importe con punto decimal y hasta 2 decimales.' })
+  importe: string;
+}
+
+export class CobroImputacionDto {
+  /** Moneda de las facturas que cancela, si es otra que la del cobro. */
+  @IsIn(['ARS', 'USD'])
+  moneda: 'ARS' | 'USD';
+
+  /** Lo que el cobro cancela en esa moneda. */
+  @Matches(MONTO, { message: 'importe debe ser un importe con punto decimal y hasta 2 decimales.' })
+  importe: string;
+
+  /** Pesos por dólar usados para convertir. */
+  @Matches(/^\d{1,9}(\.\d{1,6})?$/, { message: 'tipoCambio debe ser un número con punto decimal.' })
+  tipoCambio: string;
+}
+
+export class RegistrarCobroApiDto {
+  /** Id del cobro en tu sistema. Reenviar la misma referencia devuelve el cobro ya registrado. */
+  @Matches(REFERENCIA_COBRO, { message: 'referenciaExterna: hasta 100 letras, números o - _ . : /' })
+  referenciaExterna: string;
+
+  /** YYYY-MM-DD */
+  @Matches(FECHA, { message: 'fecha debe tener formato YYYY-MM-DD.' })
+  fecha: string;
+
+  @IsIn(['ARS', 'USD'])
+  moneda: 'ARS' | 'USD';
+
+  /** Lo que entró, en `moneda`. */
+  @Matches(MONTO, { message: 'total debe ser un importe con punto decimal y hasta 2 decimales.' })
+  total: string;
+
+  /** Facturas o notas de débito emitidas que cancela, todas del mismo cliente. */
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CobroComprobanteDto)
+  @ArrayMinSize(1, { message: 'Indicá al menos un comprobante que cancela el cobro.' })
+  @ArrayMaxSize(20)
+  comprobantes: CobroComprobanteDto[];
+
+  /** Solo si el cobro es en otra moneda que las facturas: lo que cancela en la moneda de ellas. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CobroImputacionDto)
+  imputacion?: CobroImputacionDto;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  medioPago?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  observaciones?: string;
+}
+
+export class AnularCobroApiDto {
+  @Matches(REFERENCIA_COBRO, { message: 'referenciaExterna: hasta 100 letras, números o - _ . : /' })
+  referenciaExterna: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Contá por qué se anula el cobro.' })
+  @MaxLength(300)
+  motivo: string;
+}
+
 // ── Salida ─────────────────────────────────────────────────────────────────
 
 export class ErrorItemDto {
@@ -448,4 +531,19 @@ export class ComprobantesPaginadosDto {
   pagina: number;
   porPagina: number;
   items: ComprobantePublicoDto[];
+}
+
+export class CobroPublicoDto {
+  /** Id del recibo de cobro en Faktia. */
+  id: string;
+  referenciaExterna: string;
+  /** Los cobros registrados por API no llevan número de recibo. */
+  numero: string | null;
+  /** YYYY-MM-DD */
+  fecha: string;
+  moneda: string;
+  total: string;
+  clienteId: string | null;
+  anulado: boolean;
+  anuladoEn: string | null;
 }

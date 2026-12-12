@@ -19,13 +19,20 @@ const CONDICION_IVA_TEXTO: Record<string, string> = {
   MONOTRIBUTO_TIP: 'Monotributista Trabajador Independiente Promovido',
 };
 
-/** Lo que agrega la cuenta corriente al guardar un recibo de una entrega de un proyecto. */
-export interface ExtrasReciboProyecto {
-  proyectoId: string;
-  /** Pago en otra moneda que el proyecto: lo que cancela en la moneda del proyecto. */
+/** Datos del recibo que no van en el PDF: los agrega la cuenta corriente o la API pública. */
+export interface ExtrasRecibo {
+  proyectoId?: string;
+  /** Pago en otra moneda que la deuda: lo que cancela en la moneda de la deuda. */
   monedaImputacion?: 'ARS' | 'USD';
   importeImputacion?: string;
   tipoCambio?: string;
+  /** Cobro registrado por un sistema integrado: su id (ya con el origen), único en la empresa. */
+  referenciaExterna?: string;
+}
+
+/** Lo que agrega la cuenta corriente al guardar un recibo de una entrega de un proyecto. */
+export interface ExtrasReciboProyecto extends ExtrasRecibo {
+  proyectoId: string;
 }
 
 /** Datos que no van en el dto del PDF: equivalencia, estado del proyecto y anulación. */
@@ -238,7 +245,7 @@ export class RecibosService {
   }
 
   /** Guarda el recibo. Antes arma el PDF: si el contenido no es válido, no se guarda nada. */
-  async crear(auth: AuthContext, dto: CrearReciboDto, proyecto?: ExtrasReciboProyecto): Promise<Recibo> {
+  async crear(auth: AuthContext, dto: CrearReciboDto, proyecto?: ExtrasRecibo): Promise<Recibo> {
     await this.generar(auth.tenantId, dto);
     const numero = dto.numero?.trim() || null;
     try {
@@ -262,11 +269,16 @@ export class RecibosService {
           monedaImputacion: proyecto?.monedaImputacion ?? null,
           importeImputacion: proyecto?.importeImputacion ?? null,
           tipoCambio: proyecto?.tipoCambio ?? null,
+          referenciaExterna: proyecto?.referenciaExterna ?? null,
           creadoPorId: auth.usuarioId ?? null,
         },
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError) {
+        // Sin número, lo único que se puede repetir es la referencia del cobro.
+        if (err.code === 'P2002' && !numero && proyecto?.referenciaExterna) {
+          throw new ConflictException('Ya hay un cobro con esa referencia.');
+        }
         if (err.code === 'P2002') {
           throw new ConflictException(`Ya hay un recibo de ${dto.tipo === 'COBRO' ? 'cobro' : 'pago'} con el número ${numero}.`);
         }
@@ -329,6 +341,12 @@ export class RecibosService {
       where: { tenantId_id: { tenantId, id } },
       data: { anuladoEn: new Date(), motivoAnulacion: motivo.trim() || null },
     });
+  }
+
+  /** Cobros registrados por un sistema integrado, por su referencia (ya con el origen). */
+  porReferencias(tenantId: string, referencias: string[]): Promise<Recibo[]> {
+    if (referencias.length === 0) return Promise.resolve([]);
+    return this.prisma.recibo.findMany({ where: { tenantId, referenciaExterna: { in: referencias } }, orderBy: [{ createdAt: 'asc' }] });
   }
 
   /** Para la cuenta corriente: recibos de cobro anulados (su cobro se revierte). */

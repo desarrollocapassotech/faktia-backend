@@ -1236,6 +1236,156 @@
           "API pública"
         ]
       }
+    },
+    "/api/v1/recibos/cobros": {
+      "post": {
+        "description": "Guarda un recibo de cobro (sin número) que cancela facturas o notas de débito emitidas de un mismo cliente. Lo toma la cuenta corriente de Faktia como un cobro cargado a mano. Es idempotente por `referenciaExterna`: reenviarla devuelve el cobro ya registrado. Si el cobro es en otra moneda que las facturas, `imputacion` dice lo que cancela en la moneda de ellas. Scope `comprobantes:write`.",
+        "operationId": "V1Controller_registrarCobro",
+        "parameters": [
+          {
+            "name": "X-Usuario-Email",
+            "in": "header",
+            "description": "Opcional: email de la persona que hace la acción en tu sistema. Queda en la auditoría de Faktia.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Opcional (obligatoria para emitir). 8 a 100 caracteres. Reintentar con la misma clave devuelve la misma respuesta durante 24 h.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarCobroApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CobroPublicoDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Registrar un cobro",
+        "tags": [
+          "API pública"
+        ]
+      },
+      "get": {
+        "description": "Hasta 200 (`?referencia=a&referencia=b`). Solo vuelven los que existen, anulados incluidos. Scope `comprobantes:read`.",
+        "operationId": "V1Controller_cobrosPorReferencia",
+        "parameters": [
+          {
+            "name": "X-Usuario-Email",
+            "in": "header",
+            "description": "Opcional: email de la persona que hace la acción en tu sistema. Queda en la auditoría de Faktia.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "referencia",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CobroPublicoDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Cobros registrados por tus ids",
+        "tags": [
+          "API pública"
+        ]
+      }
+    },
+    "/api/v1/recibos/cobros/anular": {
+      "post": {
+        "description": "Anula el recibo de un cobro registrado por API: la cuenta corriente revierte lo que cancelaba. Si ya estaba anulado lo devuelve igual. Scope `comprobantes:write`.",
+        "operationId": "V1Controller_anularCobro",
+        "parameters": [
+          {
+            "name": "X-Usuario-Email",
+            "in": "header",
+            "description": "Opcional: email de la persona que hace la acción en tu sistema. Queda en la auditoría de Faktia.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnularCobroApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CobroPublicoDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Anular un cobro",
+        "tags": [
+          "API pública"
+        ]
+      }
     }
   },
   "info": {
@@ -2711,6 +2861,172 @@
             "minimum": 0
           }
         }
+      },
+      "CobroComprobanteDto": {
+        "type": "object",
+        "properties": {
+          "comprobanteId": {
+            "type": "string",
+            "description": "Id de la factura o nota de débito de Faktia (emitida) que cancela el cobro.",
+            "maxLength": 40
+          },
+          "importe": {
+            "type": "string",
+            "description": "Lo que el cobro cancela de ese comprobante, en la moneda del comprobante."
+          }
+        },
+        "required": [
+          "comprobanteId",
+          "importe"
+        ]
+      },
+      "CobroImputacionDto": {
+        "type": "object",
+        "properties": {
+          "moneda": {
+            "type": "string",
+            "description": "Moneda de las facturas que cancela, si es otra que la del cobro.",
+            "enum": [
+              "ARS",
+              "USD"
+            ]
+          },
+          "importe": {
+            "type": "string",
+            "description": "Lo que el cobro cancela en esa moneda."
+          },
+          "tipoCambio": {
+            "type": "string",
+            "description": "Pesos por dólar usados para convertir.",
+            "pattern": "^\\d{1,9}(\\.\\d{1,6})?$"
+          }
+        },
+        "required": [
+          "moneda",
+          "importe",
+          "tipoCambio"
+        ]
+      },
+      "RegistrarCobroApiDto": {
+        "type": "object",
+        "properties": {
+          "referenciaExterna": {
+            "type": "string",
+            "description": "Id del cobro en tu sistema. Reenviar la misma referencia devuelve el cobro ya registrado."
+          },
+          "fecha": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "ARS",
+              "USD"
+            ]
+          },
+          "total": {
+            "type": "string",
+            "description": "Lo que entró, en `moneda`."
+          },
+          "comprobantes": {
+            "description": "Facturas o notas de débito emitidas que cancela, todas del mismo cliente.",
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CobroComprobanteDto"
+            }
+          },
+          "imputacion": {
+            "description": "Solo si el cobro es en otra moneda que las facturas: lo que cancela en la moneda de ellas.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CobroImputacionDto"
+              }
+            ]
+          },
+          "medioPago": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "observaciones": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "referenciaExterna",
+          "fecha",
+          "moneda",
+          "total",
+          "comprobantes"
+        ]
+      },
+      "CobroPublicoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id del recibo de cobro en Faktia."
+          },
+          "referenciaExterna": {
+            "type": "string"
+          },
+          "numero": {
+            "type": "string",
+            "nullable": true,
+            "description": "Los cobros registrados por API no llevan número de recibo."
+          },
+          "fecha": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          },
+          "clienteId": {
+            "type": "string",
+            "nullable": true
+          },
+          "anulado": {
+            "type": "boolean"
+          },
+          "anuladoEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "referenciaExterna",
+          "numero",
+          "fecha",
+          "moneda",
+          "total",
+          "clienteId",
+          "anulado",
+          "anuladoEn"
+        ]
+      },
+      "AnularCobroApiDto": {
+        "type": "object",
+        "properties": {
+          "referenciaExterna": {
+            "type": "string"
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "referenciaExterna",
+          "motivo"
+        ]
       }
     }
   }
