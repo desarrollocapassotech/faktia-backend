@@ -55,6 +55,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `ale@${t.slug}.test`, password: PASSWORD }) });
     token = ((await login.json()) as { accessToken: string }).accessToken;
     const cliente = await ok('POST', '/clientes', { razonSocial: 'La Agrícola Regional', tipoDocumento: 'CUIT', numeroDocumento: '30668346908', condicionIva: 'RESPONSABLE_INSCRIPTO' });
+    ids.cliente = cliente.id;
     ids.obra = (await ok('POST', '/proyectos', { clienteId: cliente.id, nombre: 'Galpón Costa Doll' })).id;
   });
 
@@ -119,8 +120,55 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
       renglones: l.renglones.map((r: Json) => ({ renglonId: r.id, cantidad: r.cantidad, materialId: r.materialId ?? undefined, nombre: r.nombre, unidad: r.unidad })),
     });
     expect(editado.totales[0].total).toBe('1768800.00');
+    // Un precio escrito en el renglón manda, también en uno escrito a mano; null lo saca.
+    const conPrecio = await ok('PUT', `/listados-materiales/${l.id}`, {
+      titulo: l.titulo,
+      fecha: l.fecha,
+      proyectoId: ids.obra,
+      precios: 'VENTA',
+      renglones: [
+        { cantidad: '2', materialId: ids.perfil, precioVenta: '100.50' },
+        { cantidad: '1', materialId: ids.chapa, precioVenta: null },
+        { cantidad: '3', nombre: 'Flete', unidad: 'viajes', precioVenta: '1000' },
+      ],
+    });
+    expect(conPrecio.totales).toEqual([{ moneda: 'ARS', total: '3201.00' }]);
+    expect(conPrecio.renglonesSinPrecio).toBe(1);
+    expect((await http('PUT', `/listados-materiales/${l.id}`, { titulo: l.titulo, fecha: l.fecha, precios: 'VENTA', renglones: [{ cantidad: '1', nombre: 'x', unidad: 'u', precioVenta: 'abc' }] })).status).toBe(400);
+    await ok('PUT', `/listados-materiales/${l.id}`, {
+      titulo: l.titulo,
+      fecha: l.fecha,
+      proyectoId: ids.obra,
+      precios: 'VENTA',
+      renglones: l.renglones.map((r: Json) => ({ cantidad: r.cantidad, materialId: r.materialId ?? undefined, nombre: r.nombre, unidad: r.unidad })),
+    });
     // A pedido, se actualizan con el catálogo.
     expect((await ok('POST', `/listados-materiales/${l.id}/actualizar-precios`)).totales[0].total).toBe('1920000.00');
+    // Sin precio en el catálogo, queda el que se escribió en el renglón.
+    const sinPrecio = await ok('POST', '/materiales', { nombre: 'Electrodos', unidad: 'kg' });
+    const pedido = await ok('POST', '/listados-materiales', { titulo: 'Pedido', fecha: '2026-10-05', precios: 'COSTO', renglones: [{ cantidad: '2', materialId: sinPrecio.id, precioCosto: '50' }] });
+    expect((await ok('POST', `/listados-materiales/${pedido.id}/actualizar-precios`)).totales).toEqual([{ moneda: 'ARS', total: '100.00' }]);
+    await ok('DELETE', `/listados-materiales/${pedido.id}`);
+    // Vista previa: el PDF de lo que se está cargando, sin guardar nada.
+    const cuantos = async () => ((await ok('GET', '/listados-materiales')) as unknown as Json[]).length;
+    const antes = await cuantos();
+    const borrador = { titulo: 'Sin guardar', fecha: '2026-10-05', clienteId: ids.cliente, proyectoId: ids.obra, precios: 'VENTA', renglones: [{ cantidad: '2', materialId: ids.perfil, precioVenta: '10' }] };
+    const previa = await http('POST', '/listados-materiales/vista-previa', borrador);
+    expect(previa.status).toBe(200);
+    expect(previa.crudo.subarray(0, 4).toString()).toBe('%PDF');
+    expect((await http('POST', `/listados-materiales/vista-previa?listadoId=${l.id}`, borrador)).status).toBe(200);
+    expect((await http('POST', '/listados-materiales/vista-previa', { ...borrador, titulo: '' })).status).toBe(400);
+    expect(await cuantos()).toBe(antes);
+    expect((await ok('GET', `/listados-materiales/${l.id}`)).titulo).toBe(l.titulo);
+    // Para un cliente: queda en el listado y en sus copias. Cliente y proveedor juntos, no.
+    const base = { titulo: 'Para el cliente', fecha: '2026-10-05', precios: 'NINGUNO', renglones: [{ cantidad: '1', materialId: sinPrecio.id }] };
+    const suyo = await ok('POST', '/listados-materiales', { ...base, clienteId: ids.cliente });
+    expect(suyo.cliente).toEqual({ id: ids.cliente, razonSocial: 'La Agrícola Regional' });
+    const copia = await ok('POST', `/listados-materiales/${suyo.id}/duplicar`);
+    expect(copia.cliente.id).toBe(ids.cliente);
+    expect((await http('POST', '/listados-materiales', { ...base, clienteId: ids.cliente, proveedorId: ids.proveedor })).status).toBe(400);
+    expect((await http('POST', '/listados-materiales', { ...base, clienteId: 'no-existe' })).status).toBe(400);
+    for (const x of [suyo, copia]) await ok('DELETE', `/listados-materiales/${x.id}`);
 
     const pdf = await http('GET', `/listados-materiales/${l.id}/pdf`);
     expect(pdf.status).toBe(200);

@@ -141,6 +141,27 @@ export class RenglonDto {
   @IsString()
   @MaxLength(40)
   renglonId?: string;
+
+  /** Precio propio del renglón (`null`: sin precio). Si no se manda, vale el copiado o el del catálogo. */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Matches(MONTO, { message: `precioCosto ${MSJ_MONTO}` })
+  precioCosto?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsEnum(Moneda)
+  monedaCosto?: Moneda | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Matches(MONTO, { message: `precioVenta ${MSJ_MONTO}` })
+  precioVenta?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsEnum(Moneda)
+  monedaVenta?: Moneda | null;
 }
 
 export class ListadoDto {
@@ -164,6 +185,13 @@ export class ListadoDto {
   @IsString()
   @MaxLength(40)
   presupuestoId?: string | null;
+
+  /** Para quién es. Con proveedor (un pedido) no va. */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(40)
+  clienteId?: string | null;
 
   @IsOptional()
   @ValidateIf((_, v) => v !== null)

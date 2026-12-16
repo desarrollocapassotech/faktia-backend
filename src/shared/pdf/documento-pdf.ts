@@ -138,8 +138,11 @@ export class DocumentoPdf {
   }
 
   /** Renglones chicos en dos columnas, completando primero la izquierda (mismas columnas que `datos`). */
-  private enDosColumnas(lineas: string[]) {
+  private enDosColumnas(todas: string[]) {
     const d = this.doc;
+    d.font(FUENTE.normal).fontSize(8);
+    const entra = (l: string) => d.widthOfString(l, NUM) <= CW / 2 - 12;
+    const lineas = todas.filter(entra);
     const porColumna = Math.ceil(lineas.length / 2);
     this.y += 4;
     for (let i = 0; i < porColumna; i++) {
@@ -151,18 +154,34 @@ export class DocumentoPdf {
       });
       this.y = fin + 1;
     }
+    // Las que no entran en media hoja van debajo, a todo el ancho, en lugar de partirse.
+    for (const l of todas.filter((x) => !entra(x))) {
+      d.font(FUENTE.normal).fontSize(8).fillColor(COLORES_PDF.grafito).text(l, M, this.y, { width: CW, ...NUM });
+      this.y = d.y + 1;
+    }
   }
 
-  /** Datos en dos columnas de pares etiqueta / valor (cliente, lugar de la obra…). */
+  /**
+   * Datos en dos columnas de pares etiqueta / valor (cliente, lugar de la obra…). El que no entra en media
+   * hoja usa todo el ancho: no se parte en dos renglones si no hace falta.
+   */
   datos(pares: Array<[string, string]>) {
     const d = this.doc;
-    const filas = pares.filter(([, v]) => v);
-    for (let i = 0; i < filas.length; i += 2) {
-      const par = filas.slice(i, i + 2);
-      const alto = Math.max(...par.map(([k, v]) => d.font(FUENTE.normal).fontSize(9).heightOfString(`${k}: ${v}`, { width: CW / 2 - 12 }))) + 4;
+    const media = CW / 2 - 12;
+    const entra = ([k, v]: [string, string]) =>
+      d.font(FUENTE.seminegrita).fontSize(9).widthOfString(`${k}: `) + d.font(FUENTE.normal).widthOfString(v) <= media;
+    const faltan = pares.filter(([, v]) => v);
+    while (faltan.length) {
+      const primero = faltan.shift()!;
+      const renglon = [primero];
+      // Al lado va el próximo que entre, para no dejar media hoja vacía.
+      const pareja = entra(primero) ? faltan.findIndex(entra) : -1;
+      if (pareja >= 0) renglon.push(...faltan.splice(pareja, 1));
+      const ancho = entra(primero) ? media : CW;
+      const alto = Math.max(...renglon.map(([k, v]) => d.font(FUENTE.seminegrita).fontSize(9).heightOfString(`${k}: ${v}`, { width: CW }))) + 4;
       this.espacio(alto);
-      par.forEach(([k, v], j) => {
-        d.font(FUENTE.seminegrita).fontSize(9).fillColor(COLORES_PDF.grafito).text(`${k}: `, M + j * (CW / 2), this.y, { continued: true, width: CW / 2 - 12 })
+      renglon.forEach(([k, v], j) => {
+        d.font(FUENTE.seminegrita).fontSize(9).fillColor(COLORES_PDF.grafito).text(`${k}: `, M + j * (CW / 2), this.y, { continued: true, width: ancho })
           .font(FUENTE.normal).text(v);
       });
       this.y += alto;

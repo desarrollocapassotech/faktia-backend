@@ -588,6 +588,18 @@ export class PresupuestosService {
     return { id };
   }
 
+  /**
+   * Si hay algo de la biblioteca inicial cargado. Los ítems se reconocen por el título, que no cambia al
+   * editarlos, y por la categoría, que no llevan los que se guardan solos (uno propio puede ser "Rejas").
+   */
+  async estadoBibliotecaInicial(tenantId: string) {
+    const [item, observacion] = await Promise.all([
+      this.prisma.itemBiblioteca.findFirst({ where: { tenantId, categoria: { not: null }, titulo: { in: ITEMS_INICIALES.map((i) => i.titulo) } }, select: { id: true } }),
+      this.prisma.observacionCatalogo.findFirst({ where: { tenantId, texto: { in: OBSERVACIONES_INICIALES.map((o) => o.texto) } }, select: { id: true } }),
+    ]);
+    return { cargada: Boolean(item ?? observacion) };
+  }
+
   /** Carga la biblioteca inicial de herrería sin pisar ni repetir lo que ya exista. */
   async cargarBibliotecaInicial(tenantId: string) {
     const claves = new Set((await this.prisma.itemBiblioteca.findMany({ where: { tenantId }, select: { descripcion: true } })).map((i) => claveDescripcion(i.descripcion)));

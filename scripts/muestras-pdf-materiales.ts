@@ -25,6 +25,7 @@ export async function muestraListado(dir: string, estilo: { colorPrimario: strin
       fecha: '2026-10-05',
       proyecto: { nombre: 'Galpón sucursal Costa Doll' },
       presupuesto: { numero: 'P-0000003' },
+      cliente: precios === 'VENTA' ? { razonSocial: 'LA AGRICOLA REGIONAL COOPERATIVA LIMITADA, AGROPECUARIA, DE CONSUMO Y DE SERVICIOS PUBLICOS' } : null,
       proveedor: precios === 'NINGUNO' ? { nombre: 'Hierros del Litoral SRL', telefono: '343 455-0000', email: null } : null,
       destino: 'Ruta 131 km 4, Costa Doll',
       observaciones: OBSERVACIONES_GALPON,

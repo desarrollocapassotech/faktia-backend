@@ -71,6 +71,17 @@ export class ListadosController {
     return this.materiales.crearListado(auth, dto);
   }
 
+  /** PDF de lo que se está cargando, sin guardarlo (al editar, con el id para que conserve los precios copiados). */
+  @Post('vista-previa')
+  @HttpCode(200)
+  async vistaPrevia(@CurrentAuth() auth: AuthContext, @Body() dto: ListadoDto, @Res() res: Response, @Query('listadoId') listadoId?: string) {
+    const pdf = await this.materiales.vistaPrevia(auth.tenantId, dto, listadoId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline; filename="Vista_previa.pdf"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(pdf);
+  }
+
   @Get(':id')
   obtener(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     return this.materiales.obtenerListado(auth.tenantId, id);

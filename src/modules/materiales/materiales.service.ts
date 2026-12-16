@@ -7,19 +7,23 @@ import { PrismaService } from '../../shared/prisma/prisma.service';
 import { esCuitValido, normalizarCuit } from '../../shared/util/cuit';
 import { subtotalDe, totalesPorMoneda } from './domain/listado';
 import type { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
-import { generarPdfListado } from './pdf-listado';
+import { generarPdfListado, type ListadoParaPdf } from './pdf-listado';
 
 const deYmd = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
 const aYmd = (d: Date) => d.toISOString().slice(0, 10);
 const TX = { timeout: 20_000, maxWait: 10_000 } as const;
 const dec = (v: Prisma.Decimal | null) => (v === null ? null : v.toFixed(2));
 
-type ListadoCompleto = ListadoMateriales & {
-  renglones: RenglonListado[];
+/** Lo que se ve de un listado, guardado o todavía sin guardar (vista previa). */
+type ListadoVisible = Pick<ListadoMateriales, 'id' | 'titulo' | 'fecha' | 'destino' | 'observaciones' | 'precios'> & {
+  renglones: Array<Omit<RenglonListado, 'tenantId' | 'listadoId'>>;
   proyecto: { id: string; nombre: string } | null;
   presupuesto: { id: string; numero: number } | null;
+  cliente: { id: string; razonSocial: string } | null;
   proveedor: { id: string; nombre: string; telefono: string | null; email: string | null } | null;
 };
+
+type ListadoCompleto = ListadoVisible & ListadoMateriales & { renglones: RenglonListado[] };
 
 /**
  * Proveedores, catálogo de materiales (costo y venta, cada uno en pesos o dólares) y listados por
@@ -43,6 +47,7 @@ export class MaterialesService {
           const campo = String(err.meta?.field_name ?? '');
           if (campo.includes('proyecto')) throw new BadRequestException('La obra no existe.');
           if (campo.includes('presupuesto')) throw new BadRequestException('El presupuesto no existe.');
+          if (campo.includes('cliente')) throw new BadRequestException('El cliente no existe.');
           if (campo.includes('proveedor')) throw new BadRequestException('El proveedor no existe.');
           if (campo.includes('material')) throw new BadRequestException('El material no existe.');
           throw new BadRequestException('Está en uso: desactivalo en lugar de borrarlo.');
@@ -188,10 +193,11 @@ export class MaterialesService {
     renglones: { orderBy: { orden: 'asc' as const } },
     proyecto: { select: { id: true, nombre: true } },
     presupuesto: { select: { id: true, numero: true } },
+    cliente: { select: { id: true, razonSocial: true } },
     proveedor: { select: { id: true, nombre: true, telefono: true, email: true } },
   };
 
-  private vista(l: ListadoCompleto) {
+  private vista(l: ListadoVisible & { updatedAt?: Date }) {
     const renglones = l.renglones.map((r) => ({
       id: r.id,
       orden: r.orden,
@@ -212,6 +218,7 @@ export class MaterialesService {
       fecha: aYmd(l.fecha),
       proyecto: l.proyecto,
       presupuesto: l.presupuesto ? { id: l.presupuesto.id, numero: `P-${String(l.presupuesto.numero).padStart(7, '0')}` } : null,
+      cliente: l.cliente,
       proveedor: l.proveedor,
       destino: l.destino,
       observaciones: l.observaciones,
@@ -243,7 +250,7 @@ export class MaterialesService {
     });
     return filas.map((l) => {
       const v = this.vista(l);
-      return { id: v.id, titulo: v.titulo, fecha: v.fecha, proyecto: v.proyecto, proveedor: v.proveedor, precios: v.precios, renglones: v.renglones.length, totales: v.totales };
+      return { id: v.id, titulo: v.titulo, fecha: v.fecha, proyecto: v.proyecto, cliente: v.cliente, proveedor: v.proveedor, precios: v.precios, renglones: v.renglones.length, totales: v.totales };
     });
   }
 
@@ -253,7 +260,8 @@ export class MaterialesService {
 
   /**
    * Arma los renglones: los del catálogo copian nombre, unidad y precios del momento; los que ya
-   * estaban en el listado (mismo renglón y material) conservan sus precios copiados.
+   * estaban en el listado (mismo renglón y material) conservan sus precios copiados. Un precio que
+   * viene en el renglón manda sobre los dos.
    */
   private async renglones(tx: Prisma.TransactionClient, tenantId: string, dto: ListadoDto, anteriores: RenglonListado[]) {
     const ids = [...new Set(dto.renglones.map((r) => r.materialId).filter((x): x is string => Boolean(x)))];
@@ -273,16 +281,20 @@ export class MaterialesService {
         : m
           ? { precioCosto: m.precioCosto, monedaCosto: m.precioCosto ? m.monedaCosto : null, precioVenta: m.precioVenta, monedaVenta: m.precioVenta ? m.monedaVenta : null }
           : { precioCosto: null, monedaCosto: null, precioVenta: null, monedaVenta: null };
+      if (r.precioCosto !== undefined) Object.assign(precios, { precioCosto: r.precioCosto, monedaCosto: r.precioCosto === null ? null : (r.monedaCosto ?? precios.monedaCosto ?? 'ARS') });
+      if (r.precioVenta !== undefined) Object.assign(precios, { precioVenta: r.precioVenta, monedaVenta: r.precioVenta === null ? null : (r.monedaVenta ?? precios.monedaVenta ?? 'ARS') });
       return { orden: i + 1, cantidad: r.cantidad, materialId: m?.id ?? null, nombre, unidad, ...precios };
     });
   }
 
   private datos(dto: ListadoDto) {
+    if (dto.clienteId && dto.proveedorId) throw new BadRequestException('Elegí un cliente o un proveedor, no los dos.');
     return {
       titulo: dto.titulo,
       fecha: deYmd(dto.fecha),
       proyectoId: dto.proyectoId || null,
       presupuestoId: dto.presupuestoId || null,
+      clienteId: dto.clienteId || null,
       proveedorId: dto.proveedorId || null,
       destino: dto.destino ?? null,
       observaciones: dto.observaciones ?? null,
@@ -318,7 +330,7 @@ export class MaterialesService {
     return this.obtenerListado(tenantId, id);
   }
 
-  /** Vuelve a copiar los precios vigentes del catálogo en los renglones de materiales (a pedido). */
+  /** Vuelve a copiar los precios vigentes del catálogo en los renglones de materiales (a pedido). Sin precio en el catálogo, queda el del renglón. */
   async actualizarPrecios(tenantId: string, id: string) {
     const l = await this.buscar(tenantId, id);
     const ids = l.renglones.map((r) => r.materialId).filter((x): x is string => Boolean(x));
@@ -330,7 +342,10 @@ export class MaterialesService {
           const m = materiales.get(r.materialId!)!;
           return this.prisma.renglonListado.update({
             where: { id: r.id },
-            data: { precioCosto: m.precioCosto, monedaCosto: m.precioCosto ? m.monedaCosto : null, precioVenta: m.precioVenta, monedaVenta: m.precioVenta ? m.monedaVenta : null },
+            data: {
+              ...(m.precioCosto ? { precioCosto: m.precioCosto, monedaCosto: m.monedaCosto } : {}),
+              ...(m.precioVenta ? { precioVenta: m.precioVenta, monedaVenta: m.monedaVenta } : {}),
+            },
           });
         }),
     );
@@ -346,6 +361,7 @@ export class MaterialesService {
         fecha: deYmd(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())),
         proyectoId: l.proyectoId,
         presupuestoId: l.presupuestoId,
+        clienteId: l.clienteId,
         proveedorId: l.proveedorId,
         destino: l.destino,
         observaciones: l.observaciones,
@@ -375,8 +391,39 @@ export class MaterialesService {
     return { id };
   }
 
+  /** PDF de lo que se está cargando, sin guardarlo. */
+  async vistaPrevia(tenantId: string, dto: ListadoDto, listadoId?: string) {
+    const anteriores = listadoId ? (await this.buscar(tenantId, listadoId)).renglones : [];
+    const datos = this.datos(dto);
+    const donde = (id: string | null) => ({ where: { tenantId_id: { tenantId, id: id ?? '' } } });
+    const [renglones, proyecto, presupuesto, cliente, proveedor] = await Promise.all([
+      this.renglones(this.prisma, tenantId, dto, anteriores),
+      datos.proyectoId ? this.prisma.proyecto.findUnique({ ...donde(datos.proyectoId), select: this.incluir.proyecto.select }) : null,
+      datos.presupuestoId ? this.prisma.presupuesto.findUnique({ ...donde(datos.presupuestoId), select: this.incluir.presupuesto.select }) : null,
+      datos.clienteId ? this.prisma.cliente.findUnique({ ...donde(datos.clienteId), select: this.incluir.cliente.select }) : null,
+      datos.proveedorId ? this.prisma.proveedor.findUnique({ ...donde(datos.proveedorId), select: this.incluir.proveedor.select }) : null,
+    ]);
+    const monto = (v: Prisma.Decimal | string | null) => (v === null ? null : new Prisma.Decimal(v));
+    const { pdf } = await this.armarPdf(
+      tenantId,
+      this.vista({
+        ...datos,
+        id: '',
+        proyecto,
+        presupuesto,
+        cliente,
+        proveedor,
+        renglones: renglones.map((r) => ({ ...r, id: '', cantidad: new Prisma.Decimal(r.cantidad), precioCosto: monto(r.precioCosto), precioVenta: monto(r.precioVenta) })),
+      }),
+    );
+    return pdf;
+  }
+
   async pdf(tenantId: string, id: string) {
-    const l = await this.obtenerListado(tenantId, id);
+    return this.armarPdf(tenantId, await this.obtenerListado(tenantId, id));
+  }
+
+  private async armarPdf(tenantId: string, l: ListadoParaPdf) {
     const [emisor, plantilla, { etiquetaProyecto }] = await Promise.all([
       this.tenants.obtenerEmisor(tenantId),
       this.tenants.obtenerPlantilla(tenantId),

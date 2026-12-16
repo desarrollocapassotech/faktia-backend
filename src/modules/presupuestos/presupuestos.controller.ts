@@ -70,6 +70,12 @@ export class PresupuestosController {
     return this.presupuestos.eliminarObservacion(auth.tenantId, id);
   }
 
+  /** Si la empresa ya tiene algo de la biblioteca inicial (la pantalla deja de ofrecer cargarla). */
+  @Get('biblioteca/inicial')
+  inicial(@CurrentAuth() auth: AuthContext) {
+    return this.presupuestos.estadoBibliotecaInicial(auth.tenantId);
+  }
+
   /** Carga los ítems y observaciones iniciales de herrería (no pisa lo que ya exista). */
   @Post('biblioteca/cargar-inicial')
   @HttpCode(200)

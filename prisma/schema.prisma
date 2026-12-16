@@ -398,6 +398,7 @@ model Cliente {
   movimientosCc MovimientoCuentaCorriente[]
   proyectos     Proyecto[]
   presupuestos  Presupuesto[]
+  listados      ListadoMateriales[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, claveDocumento])
@@ -1093,7 +1094,7 @@ enum PreciosListado {
   VENTA // para el cliente
 }
 
-/// Listado de materiales (pedido o cálculo) de una obra, suelto o de un presupuesto. Guarda copia de nombre, unidad y precios.
+/// Listado de materiales (pedido a un proveedor o cálculo para un cliente) de una obra, suelto o de un presupuesto. Guarda copia de nombre, unidad y precios.
 model ListadoMateriales {
   id            String         @id @default(cuid())
   tenantId      String
@@ -1104,6 +1105,8 @@ model ListadoMateriales {
   proyecto      Proyecto?      @relation(fields: [tenantId, proyectoId], references: [tenantId, id], onDelete: Restrict)
   presupuestoId String?
   presupuesto   Presupuesto?   @relation(fields: [tenantId, presupuestoId], references: [tenantId, id], onDelete: Restrict)
+  clienteId     String? // para quién es; con proveedor no va
+  cliente       Cliente?       @relation(fields: [tenantId, clienteId], references: [tenantId, id], onDelete: Restrict)
   proveedorId   String?
   proveedor     Proveedor?     @relation(fields: [tenantId, proveedorId], references: [tenantId, id], onDelete: Restrict)
   destino       String? // destino o dirección de entrega

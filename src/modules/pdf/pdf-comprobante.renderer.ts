@@ -220,16 +220,26 @@ export class PdfComprobanteRenderer {
         : []),
     ];
     // Cada dato ocupa lo que necesita: si un valor largo baja de renglón, los siguientes se corren.
-    const dibujar = (items: string[][], x: number) => {
-      let yy = y + 7;
+    const dibujar = (items: string[][], x: number, desde: number, ancho = colW) => {
+      let yy = desde;
       for (const [k, v] of items) {
-        doc.fontSize(7.5).font(FUENTE.seminegrita).fillColor(C.grafito).text(`${k}: `, x, yy, { width: colW, continued: true })
-          .font(FUENTE.normal).fillColor(C.grafito).text(v, { width: colW, ...NUM });
+        doc.fontSize(7.5).font(FUENTE.seminegrita).fillColor(C.grafito).text(`${k}: `, x, yy, { width: ancho, continued: true })
+          .font(FUENTE.normal).fillColor(C.grafito).text(v, { width: ancho, ...NUM });
         yy = Math.max(doc.y, yy + 10) + 2;
       }
       return yy;
     };
-    const fin = Math.max(dibujar(izq, M + 8), dibujar(der, M + CW / 2 + 4));
+    // El nombre o el domicilio que no entran en media hoja usan todo el ancho, en lugar de partirse.
+    const largo = ([k, v]: string[]) =>
+      doc.fontSize(7.5).font(FUENTE.seminegrita).widthOfString(`${k}: `) + doc.font(FUENTE.normal).widthOfString(v, NUM) > colW;
+    const [cliente, ...resto] = izq;
+    const domicilio = resto[resto.length - 1];
+    const arriba = largo(cliente) ? [cliente] : [];
+    const abajo = largo(domicilio) ? [domicilio] : [];
+    const enColumna = izq.filter((i) => !arriba.includes(i) && !abajo.includes(i));
+    const inicio = dibujar(arriba, M + 8, y + 7, CW - 16);
+    const columnas = Math.max(dibujar(enColumna, M + 8, inicio), dibujar(der, M + CW / 2 + 4, inicio));
+    const fin = dibujar(abajo, M + 8, columnas, CW - 16);
     const alto = fin - y + 5;
     doc.rect(M, y, CW, alto).lineWidth(LINEA).stroke(C.marco);
     return y + alto + 10;

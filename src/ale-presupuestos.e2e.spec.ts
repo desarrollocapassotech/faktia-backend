@@ -86,9 +86,13 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
   });
 
   it('la biblioteca inicial se carga una vez y no se duplica', async () => {
+    const propio = await ok('POST', '/presupuestos/biblioteca/items', { descripcion: 'Rejas' });
+    expect(await ok('GET', '/presupuestos/biblioteca/inicial')).toEqual({ cargada: false });
+    await ok('DELETE', `/presupuestos/biblioteca/items/${propio.id}`);
     const r = await ok('POST', '/presupuestos/biblioteca/cargar-inicial');
     expect(r.items).toBeGreaterThan(10);
     expect(await ok('POST', '/presupuestos/biblioteca/cargar-inicial')).toEqual({ items: 0, observaciones: 0 });
+    expect(await ok('GET', '/presupuestos/biblioteca/inicial')).toEqual({ cargada: true });
     const obs = await ok('GET', '/presupuestos/biblioteca/observaciones');
     expect(obs.some((o: Json) => o.texto === 'Plazo de obra: {valor}.' && o.llevaValor)).toBe(true);
   });
