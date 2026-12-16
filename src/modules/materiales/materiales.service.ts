@@ -99,11 +99,12 @@ export class MaterialesService {
     return this.prisma.proveedor.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id } } });
   }
 
-  /** Solo sin materiales ni listados: si no, se desactiva. */
+  /** Solo sin materiales, listados ni movimientos en su cuenta: si no, se desactiva. */
   async eliminarProveedor(tenantId: string, id: string) {
-    const p = await this.prisma.proveedor.findUnique({ where: { tenantId_id: { tenantId, id } }, include: { _count: { select: { materiales: true, listados: true } } } });
+    const p = await this.prisma.proveedor.findUnique({ where: { tenantId_id: { tenantId, id } }, include: { _count: { select: { materiales: true, listados: true, movimientos: true } } } });
     if (!p) throw new NotFoundException('No encontramos ese proveedor.');
     if (p._count.materiales || p._count.listados) throw new BadRequestException('El proveedor tiene materiales o listados: desactivalo en lugar de borrarlo.');
+    if (p._count.movimientos) throw new BadRequestException('El proveedor tiene movimientos en su cuenta corriente: desactivalo en lugar de borrarlo.');
     await this.prisma.proveedor.delete({ where: { tenantId_id: { tenantId, id } } });
     return { id };
   }

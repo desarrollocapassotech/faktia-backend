@@ -63,6 +63,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     await app?.close();
     await prisma.listadoMateriales.deleteMany({ where: { tenantId } });
     await prisma.material.deleteMany({ where: { tenantId } });
+    await prisma.movimientoProveedor.deleteMany({ where: { tenantId } });
     await prisma.proveedor.deleteMany({ where: { tenantId } });
     await prisma.proyecto.deleteMany({ where: { tenantId } });
     await prisma.tenant.delete({ where: { id: tenantId } }).catch(() => undefined);
@@ -73,6 +74,31 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     ids.proveedor = (await ok('POST', '/proveedores', { nombre: 'Hierros del Litoral SRL', telefono: '343 455-0000', cuit: '' })).id;
     expect((await http('POST', '/proveedores', { nombre: 'Hierros del Litoral SRL' })).status).toBe(409);
     expect((await http('POST', '/proveedores', { nombre: 'Otro', cuit: '30-66834690-7' })).status).toBe(400);
+  });
+
+  it('cuenta corriente del proveedor: compras, pagos, vencidos y saldo por moneda', async () => {
+    const p = await ok('POST', '/proveedores', { nombre: 'Aceros del Sur' });
+    const ruta = `/cuenta-corriente/proveedores/${p.id}/movimientos`;
+    const compra = (await ok('POST', ruta, { tipo: 'COMPRA', concepto: 'Compra', numero: '0001-123', fecha: '2026-01-10', fechaVencimiento: '2026-02-10', moneda: 'ARS', importe: '1000.50' })).id;
+    await ok('POST', ruta, { tipo: 'COMPRA', concepto: 'Compra', fecha: '2026-01-11', moneda: 'USD', importe: '20' });
+    await ok('POST', ruta, { tipo: 'PAGO', concepto: 'Pago', fecha: '2026-01-12', moneda: 'ARS', importe: '400' });
+    const cuenta = await ok('GET', `/cuenta-corriente/proveedores/${p.id}`);
+    expect(cuenta.saldos).toEqual([{ moneda: 'ARS', saldo: '600.50' }, { moneda: 'USD', saldo: '20.00' }]);
+    expect(cuenta.movimientos.at(-1)).toMatchObject({ id: compra, pendiente: '600.50', vencido: true });
+    const lista = await ok('GET', '/cuenta-corriente/proveedores');
+    expect(lista.cuentas.find((c: Json) => c.proveedorId === p.id)).toMatchObject({ proximoVencimiento: '2026-02-10', vencido: true });
+    expect(lista.resumen).toMatchObject({ porPagar: [{ moneda: 'ARS', total: '600.50' }, { moneda: 'USD', total: '20.00' }], vencido: [{ moneda: 'ARS', total: '600.50' }], vencidos: [{ id: compra }] });
+
+    const mala = { tipo: 'COMPRA', concepto: 'Compra', fecha: '2026-01-10', moneda: 'ARS', importe: '5' };
+    expect((await http('POST', ruta, { ...mala, importe: '0.00' })).status).toBe(400);
+    expect((await http('POST', ruta, { ...mala, fecha: '2026-02-31' })).status).toBe(400);
+    expect((await http('POST', ruta, { ...mala, fechaVencimiento: '2026-01-01' })).status).toBe(400);
+    expect((await http('DELETE', `/proveedores/${p.id}`)).status).toBe(400);
+
+    await ok('PATCH', `/cuenta-corriente/proveedores/movimientos/${compra}`, { ...mala, importe: '300' });
+    expect((await ok('GET', `/cuenta-corriente/proveedores/${p.id}`)).saldos[0]).toEqual({ moneda: 'ARS', saldo: '-100.00' });
+    await ok('DELETE', `/cuenta-corriente/proveedores/movimientos/${compra}`);
+    expect((await ok('GET', `/cuenta-corriente/proveedores/${p.id}`)).movimientos).toHaveLength(2);
   });
 
   it('catálogo con costo y venta en monedas distintas; la fecha se actualiza al cambiar precios', async () => {

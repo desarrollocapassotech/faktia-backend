@@ -151,6 +151,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     a.itemBiblioteca = (await prisma.itemBiblioteca.create({ data: { tenantId: t, titulo: 'Columnas', descripcion: '<p>Columnas</p>' } })).id;
     a.observacion = (await prisma.observacionCatalogo.create({ data: { tenantId: t, texto: 'Materiales incluidos.' } })).id;
     a.proveedor = (await prisma.proveedor.create({ data: { tenantId: t, nombre: 'Proveedor A' } })).id;
+    a.movimientoProveedor = (await prisma.movimientoProveedor.create({ data: { tenantId: t, proveedorId: a.proveedor, tipo: 'COMPRA', concepto: 'Compra', moneda: 'ARS', importe: '10', fecha: new Date('2026-09-29') } })).id;
     a.material = (await prisma.material.create({ data: { tenantId: t, nombre: 'Perfil A', unidad: 'barras', precioVenta: '100' } })).id;
     a.listado = (
       await prisma.listadoMateriales.create({
@@ -187,6 +188,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       await prisma.presupuesto.deleteMany({ where: { tenantId: id } });
       await prisma.listadoMateriales.deleteMany({ where: { tenantId: id } });
       await prisma.material.deleteMany({ where: { tenantId: id } });
+      await prisma.movimientoProveedor.deleteMany({ where: { tenantId: id } });
       await prisma.proyecto.deleteMany({ where: { tenantId: id } });
       await prisma.tenant.delete({ where: { id } });
     }
@@ -262,6 +264,10 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     ['POST', `/presupuestos/vista-previa?presupuestoId=${a.presupuesto}`, { clienteId: a.cliente, fecha: '2026-09-29', moneda: 'ARS', formaCotizar: 'GLOBAL', importeGlobal: '1', ivaModo: 'SIN_IVA', items: [{ descripcion: 'x' }] }],
     ['PATCH', `/proveedores/${a.proveedor}`, { nombre: 'Hackeado' }],
     ['DELETE', `/proveedores/${a.proveedor}`],
+    ['GET', `/cuenta-corriente/proveedores/${a.proveedor}`],
+    ['POST', `/cuenta-corriente/proveedores/${a.proveedor}/movimientos`, { tipo: 'PAGO', concepto: 'x', fecha: '2026-09-29', moneda: 'ARS', importe: '1' }],
+    ['PATCH', `/cuenta-corriente/proveedores/movimientos/${a.movimientoProveedor}`, { tipo: 'PAGO', concepto: 'x', fecha: '2026-09-29', moneda: 'ARS', importe: '1' }],
+    ['DELETE', `/cuenta-corriente/proveedores/movimientos/${a.movimientoProveedor}`],
     ['PATCH', `/materiales/${a.material}`, { nombre: 'Hackeado', unidad: 'x' }],
     ['DELETE', `/materiales/${a.material}`],
     ['GET', `/listados-materiales/${a.listado}`],
@@ -334,7 +340,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
   });
 
   it('los listados de B no muestran nada de A', async () => {
-    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales'];
+    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales'];
     const idsA = Object.values(a);
     const filtrados: string[] = [];
     for (const ruta of rutas) {

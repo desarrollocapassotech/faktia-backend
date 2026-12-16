@@ -183,6 +183,7 @@ model Tenant {
   listadosMateriales    ListadoMateriales[]
   renglonesListado      RenglonListado[]
   consumosPadron        ConsumoPadron[]
+  movimientosProveedor  MovimientoProveedor[]
 
   @@map("tenants")
 }
@@ -1069,12 +1070,43 @@ model Proveedor {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  materiales Material[]
-  listados   ListadoMateriales[]
+  materiales  Material[]
+  listados    ListadoMateriales[]
+  movimientos MovimientoProveedor[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, nombre])
   @@map("proveedores")
+}
+
+enum TipoMovimientoProveedor {
+  COMPRA // suma a lo que se le debe
+  PAGO
+}
+
+/// Cuenta corriente de un proveedor. Los pagos cubren solos las compras, de la más vieja a la más nueva
+/// (materiales/domain/cuenta-proveedor.ts): no se guarda qué compra cancela cada uno.
+model MovimientoProveedor {
+  id               String                  @id @default(cuid())
+  tenantId         String
+  tenant           Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  proveedorId      String
+  proveedor        Proveedor               @relation(fields: [tenantId, proveedorId], references: [tenantId, id], onDelete: Restrict)
+  tipo             TipoMovimientoProveedor
+  concepto         String
+  numero           String? // número de la factura o del remito
+  moneda           Moneda
+  importe          Decimal                 @db.Decimal(15, 2) // siempre positivo; el tipo dice el signo
+  fecha            DateTime                @db.Date
+  fechaVencimiento DateTime?               @db.Date // solo compras
+  observaciones    String?
+  creadoPorId      String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, proveedorId, fecha])
+  @@map("movimientos_proveedor")
 }
 
 /// Material del catálogo: precio de costo y de venta, cada uno en pesos o dólares. Usado en listados: se desactiva.
