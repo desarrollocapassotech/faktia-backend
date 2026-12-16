@@ -15,4 +15,20 @@ export class PreguntaDto {
   @IsString({ each: true })
   @MaxLength(500, { each: true })
   anteriores?: string[];
+
+  /** De qué se habló en cada una de `anteriores`, en el mismo orden (vacío si no hubo tema). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  temas?: string[];
+
+  /** Lo que contestó el asistente a cada una de `anteriores`, solo si lo escribió la IA (sin datos de la empresa). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  respuestas?: string[];
 }

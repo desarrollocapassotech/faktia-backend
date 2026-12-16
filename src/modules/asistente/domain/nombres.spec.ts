@@ -1,4 +1,4 @@
-import { herramientasDe, pantallasDe } from './herramientas';
+import { contexto, herramientasDe, pantallasDe, temaValido } from './herramientas';
 import { coincide, mostrar, ocultar } from './nombres';
 import { leerInteraccion } from '../gemini.client';
 
@@ -56,5 +56,30 @@ describe('leerInteraccion', () => {
     expect(leerInteraccion({ steps: [{ type: 'thought' }, { type: 'function_call', name: 'x', arguments: { a: 1 } }] })).toEqual({ texto: '', llamada: { nombre: 'x', argumentos: { a: 1 } } });
     expect(leerInteraccion({ steps: [{ type: 'model_output', content: [{ type: 'text', text: ' Hola ' }] }] })).toEqual({ texto: 'Hola', llamada: null });
     expect(leerInteraccion({})).toEqual({ texto: '', llamada: null });
+  });
+});
+
+describe('leerInteraccion con lo que pensó el modelo', () => {
+  it('se queda con el último párrafo si vienen muchos', () => {
+    const text = 'Pienso que pide un ejemplo.\nDebo dar uno corto.\nVerificando reglas.\nPor ejemplo, para una reja anotás diez planchuelas.';
+    expect(leerInteraccion({ steps: [{ type: 'model_output', content: [{ type: 'text', text }] }] }).texto).toBe('Por ejemplo, para una reja anotás diez planchuelas.');
+  });
+});
+
+describe('temas y contexto', () => {
+  it('solo acepta funciones y pantallas que la empresa tiene', () => {
+    expect(temaValido('catalogo_de_materiales', ['materiales'])).toBe(true);
+    expect(temaValido('catalogo_de_materiales', [])).toBe(false);
+    expect(temaValido('abrir_pantalla', ['materiales'])).toBe(false);
+    expect(temaValido('Juan debe $ 100', ['materiales'])).toBe(false);
+  });
+
+  it('arma la charla con el tema y lo que escribió la IA', () => {
+    const t = contexto(['materiales', 'cuánto me debe NOMBRE_1'], ['catalogo_de_materiales', 'deudas_de_clientes'], ['Sirve para tus precios.', ''], 'para qué sirve?');
+    expect(t).toContain('Se le mostró: la pantalla catalogo de materiales ("Ver catálogo")');
+    expect(t).toContain('Le contestaste: Sirve para tus precios.');
+    expect(t).toContain('Se le mostró: deudas de clientes');
+    expect(t.endsWith('Pregunta de ahora: para qué sirve?')).toBe(true);
+    expect(contexto([], [], [], 'hola')).toBe('hola');
   });
 });

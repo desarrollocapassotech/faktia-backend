@@ -7,7 +7,7 @@ import { CuentaProveedoresService, MaterialesService } from '../materiales';
 import { PresupuestosService } from '../presupuestos';
 import { TenantsService } from '../tenants';
 import type { PreguntaDto } from './asistente.dto';
-import { herramientasDe, instrucciones, PANTALLAS } from './domain/herramientas';
+import { contexto, herramientasDe, instrucciones, PANTALLAS, temaValido } from './domain/herramientas';
 import { coincide, mostrar, ocultar } from './domain/nombres';
 import { GeminiClient } from './gemini.client';
 
@@ -28,6 +28,10 @@ export interface RespuestaAsistente {
   texto: string;
   filas?: FilaAsistente[];
   acciones?: Array<{ texto: string; ruta: string }>;
+  /** De qué se habló (una función o una pantalla), para entender la pregunta que sigue. */
+  tema?: string;
+  /** El texto lo escribió la IA y no lleva datos de la empresa: se puede volver a mandar como contexto. */
+  escritaPorIa?: boolean;
 }
 
 type Saldos = Array<{ moneda: string; saldo: string }>;
@@ -92,19 +96,27 @@ export class AsistenteService {
     const [preferencias, nombres] = await Promise.all([this.tenants.obtenerPreferencias(tenantId), this.nombres(tenantId)]);
     const { modulos } = preferencias;
     const herramientas = herramientasDe(modulos);
-    const { textos, marcas } = ocultar([...(dto.anteriores ?? []), dto.pregunta], nombres);
+    const anteriores = dto.anteriores ?? [];
+    const respuestas = anteriores.map((_, i) => cadena(dto.respuestas?.[i]));
+    const { textos, marcas } = ocultar([...anteriores, ...respuestas, dto.pregunta], nombres);
     const pregunta = textos.pop()!;
+    const dichas = textos.splice(anteriores.length);
+    const temas = anteriores.map((_, i) => cadena(dto.temas?.[i])).map((t) => (temaValido(t, modulos) ? t : ''));
     const r = await this.gemini.consultar({
       instrucciones: instrucciones(modulos, preferencias.etiquetaProyecto, preferencias.etiquetaProyectoPlural),
-      texto: textos.length ? `Preguntas anteriores, solo como contexto:\n${textos.map((t) => `- ${t}`).join('\n')}\n\nPregunta de ahora: ${pregunta}` : pregunta,
+      texto: contexto(textos, temas, dichas, pregunta),
       herramientas,
     });
     const { llamada } = r;
     if (llamada && herramientas.some((h) => h.name === llamada.nombre)) {
       const args = Object.fromEntries(Object.entries(llamada.argumentos).map(([k, v]) => [k, typeof v === 'string' ? mostrar(v, marcas) : v]));
-      return this.ejecutar(tenantId, modulos, llamada.nombre, args);
+      const respuesta = await this.ejecutar(tenantId, modulos, llamada.nombre, args);
+      const tema = llamada.nombre === 'abrir_pantalla' ? cadena(args.pantalla) : llamada.nombre;
+      const explico = llamada.nombre === 'abrir_pantalla' && cadena(args.explicacion) !== '';
+      return { ...respuesta, ...(temaValido(tema, modulos) ? { tema } : {}), ...(explico ? { escritaPorIa: true } : {}) };
     }
-    return { texto: r.texto ? mostrar(r.texto, marcas) : 'No te entendí. Probá escribirlo de otra forma.' };
+    if (!r.texto) return { texto: 'No te entendí. Probá escribirlo de otra forma.' };
+    return { texto: mostrar(r.texto, marcas), escritaPorIa: true };
   }
 
   // ── Límites ──────────────────────────────────────────────────────────────
@@ -156,7 +168,7 @@ export class AsistenteService {
       default: {
         const p = PANTALLAS[cadena(a.pantalla)];
         if (!p || (p.modulo && !modulos.includes(p.modulo))) return { texto: 'No encontré esa parte del sistema. Fijate en el menú.' };
-        return { texto: 'Lo hacés desde acá:', acciones: [{ texto: p.texto, ruta: p.ruta }] };
+        return { texto: cadena(a.explicacion) || 'Lo hacés desde acá:', acciones: [{ texto: p.texto, ruta: p.ruta }] };
       }
     }
   }
