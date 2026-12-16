@@ -14,6 +14,7 @@ import { hashPassword } from './modules/auth/password';
 import { sha256Hex } from './modules/auth/claves';
 import { PadronEmisorService } from './modules/tenants/padron-emisor.service';
 import { firmar } from './shared/crypto/cifrado';
+import { EMAIL_PORT, type Email, type EmailPort } from './shared/email/email';
 import { PrismaService } from './shared/prisma/prisma.service';
 import { cuitDePrueba } from './shared/testing/datos';
 import { esCuitValido } from './shared/util/cuit';
@@ -490,5 +491,31 @@ const hayBase = Boolean(process.env.DATABASE_URL);
 
     const usuarioADespues = await prisma.usuario.findUniqueOrThrow({ where: { id: usuarioA.id } });
     expect(usuarioADespues).toMatchObject({ nombre: usuarioA.nombre, passwordHash: usuarioA.passwordHash, tokenVersion: usuarioA.tokenVersion });
+  });
+
+  // Después del cambio de contraseña: también cierra las sesiones de B.
+  it('el enlace de "olvidé mi contraseña" de B solo cambia la de B', async () => {
+    const usuarioA = await prisma.usuario.findFirstOrThrow({ where: { tenantId: tenants[0] } });
+    const usuarioB = await prisma.usuario.findFirstOrThrow({ where: { tenantId: tenants[1] } });
+    // Sin mandar nada de verdad: se guarda lo que se iba a mandar.
+    const enviados: Email[] = [];
+    const envio = jest.spyOn(app.get<EmailPort>(EMAIL_PORT), 'enviar').mockImplementation(async (e) => void enviados.push(e));
+
+    expect((await http('POST', '/auth/olvide-password', { body: { email: 'nadie@e2e.test' } })).status).toBe(200);
+    expect((await http('POST', '/auth/olvide-password', { body: { email: usuarioB.email } })).status).toBe(200);
+    for (let i = 0; i < 50 && !enviados.length; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(enviados).toHaveLength(1);
+    const token = decodeURIComponent(/token=([^\s]+)/.exec(enviados[0].texto)![1]);
+
+    // No sirve en el panel de Faktia, ni con una contraseña corta.
+    expect((await http('POST', '/admin/auth/restablecer-password', { body: { token, password: 'clave-nueva-e2e-1' } })).status).toBe(400);
+    expect((await http('POST', '/auth/restablecer-password', { body: { token, password: 'corta' } })).status).toBe(400);
+    expect((await http('POST', '/auth/restablecer-password', { body: { token, password: 'clave-nueva-e2e-1' } })).status).toBe(200);
+    expect((await http('POST', '/auth/restablecer-password', { body: { token, password: 'clave-nueva-e2e-2' } })).status).toBe(400);
+    expect((await http('POST', '/auth/login', { body: { email: usuarioB.email, password: 'clave-nueva-e2e-1' } })).status).toBe(200);
+
+    const usuarioADespues = await prisma.usuario.findUniqueOrThrow({ where: { id: usuarioA.id } });
+    expect(usuarioADespues).toMatchObject({ passwordHash: usuarioA.passwordHash, tokenVersion: usuarioA.tokenVersion });
+    envio.mockRestore();
   });
 });

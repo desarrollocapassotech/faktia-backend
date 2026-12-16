@@ -5,6 +5,8 @@ import { IsEmail, IsString, MaxLength } from 'class-validator';
 import type { AdminContext } from './auth-context';
 import { AdminAuthService } from './admin-auth.service';
 import { CurrentAdmin, Public, SoloAdministrador } from './decorators';
+import { OlvidePasswordDto, RestablecerPasswordDto } from './dto/recuperar.dto';
+import { RecuperarPasswordService } from './recuperar.service';
 
 export class LoginAdminDto {
   @IsEmail({}, { message: 'El email no es válido.' })
@@ -19,7 +21,28 @@ export class LoginAdminDto {
 @ApiExcludeController()
 @Controller('admin/auth')
 export class AdminAuthController {
-  constructor(private readonly adminAuth: AdminAuthService) {}
+  constructor(
+    private readonly adminAuth: AdminAuthService,
+    private readonly recuperar: RecuperarPasswordService,
+  ) {}
+
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  @Post('olvide-password')
+  @HttpCode(200)
+  olvidePassword(@Body() dto: OlvidePasswordDto) {
+    return this.recuperar.pedir('admin', dto.email);
+  }
+
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('restablecer-password')
+  @HttpCode(200)
+  restablecerPassword(@Body() dto: RestablecerPasswordDto) {
+    return this.recuperar.restablecer('admin', dto.token, dto.password);
+  }
 
   @Public()
   @UseGuards(ThrottlerGuard)

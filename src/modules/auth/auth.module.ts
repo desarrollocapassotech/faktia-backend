@@ -11,6 +11,7 @@ import { AuthService } from './auth.service';
 import { AccesoController, IntegracionesController } from './integraciones.controller';
 import { FirebaseFederacionService } from './firebase-federacion.service';
 import { IntegracionesService } from './integraciones.service';
+import { RecuperarPasswordService } from './recuperar.service';
 import { UsuariosService } from './usuarios.service';
 
 @Module({
@@ -35,6 +36,7 @@ import { UsuariosService } from './usuarios.service';
     FirebaseFederacionService,
     UsuariosService,
     AdminAuthService,
+    RecuperarPasswordService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   exports: [UsuariosService],
