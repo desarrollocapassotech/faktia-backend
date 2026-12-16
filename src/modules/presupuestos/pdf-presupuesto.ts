@@ -104,16 +104,18 @@ export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<
 
   const porItem = p.formaCotizar === 'POR_ITEM';
   if (p.items.length) {
+    // Las medidas ("5 x 15 m = 75 m²") necesitan más lugar que un número suelto.
+    const anchoCant = p.items.some((i) => (i.cantidad ?? '').length > 10) ? 0.2 : 0.1;
     doc.tabla(
       porItem
         ? [
-            { titulo: 'Cant.', ancho: 0.1, alinear: 'center', numero: true },
-            { titulo: 'Descripción', ancho: 0.68 },
+            { titulo: 'Cant.', ancho: anchoCant, alinear: 'center', numero: true },
+            { titulo: 'Descripción', ancho: 0.78 - anchoCant },
             { titulo: 'Importe', ancho: 0.22, alinear: 'right', numero: true },
           ]
         : [
-            { titulo: 'Cant.', ancho: 0.1, alinear: 'center', numero: true },
-            { titulo: 'Descripción', ancho: 0.9 },
+            { titulo: 'Cant.', ancho: anchoCant, alinear: 'center', numero: true },
+            { titulo: 'Descripción', ancho: 1 - anchoCant },
           ],
       p.items.map((i) => (porItem ? [i.cantidad ?? '', aParrafosPdf(i.descripcion), i.importe ? $(i.importe) : 'Incluido'] : [i.cantidad ?? '', aParrafosPdf(i.descripcion)])),
     );
