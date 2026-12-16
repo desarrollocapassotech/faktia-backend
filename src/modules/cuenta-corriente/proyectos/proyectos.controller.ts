@@ -23,7 +23,7 @@ export class ProyectosController {
     return this.proyectos.listar(auth.tenantId, q);
   }
 
-  /** Tipo de cambio sugerido para una entrega en otra moneda (fijo del proyecto o ARCA). */
+  /** Tipo de cambio sugerido para una entrega en otra moneda (fijo del proyecto o dólar oficial). */
   @Get('cotizacion-dolar')
   cotizacion(@CurrentAuth() auth: AuthContext, @Query() q: CotizacionQuery) {
     return this.proyectos.cotizacion(auth.tenantId, q.proyectoId);

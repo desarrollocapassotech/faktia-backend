@@ -142,7 +142,7 @@ Seguir cada trabajo como una unidad propia: cuánto se acordó, en qué partes y
 
 1.  El usuario registra una entrega en la obra: fecha, importe, moneda y medio de pago.
 
-2.  Si la entrega está en otra moneda, se convierte al tipo de cambio: la cotización oficial de ARCA por defecto, editable en cada entrega, o el tipo de cambio fijado para esa obra.
+2.  Si la entrega está en otra moneda, se convierte al tipo de cambio: el dólar oficial (venta) del día por defecto, editable en cada entrega, o el tipo de cambio fijado para esa obra.
 
 3.  Se genera el recibo y el pago se descuenta de los hitos en orden.
 
@@ -186,7 +186,7 @@ Con el anticipo cobrado, el saldo es \$14.705.000, igual que en el recibo actual
 
 - Un pago de una obra solo se imputa a deudas de esa obra; el excedente queda a cuenta.
 
-- Prioridad del tipo de cambio: el editado en el pago, el fijado en la obra, la cotización oficial de ARCA del día. Se guardan el importe y la moneda originales.
+- Prioridad del tipo de cambio: el editado en el pago, el fijado en la obra, el dólar oficial (venta) del día, o el de ARCA si no se puede consultar. Se guardan el importe y la moneda originales.
 
 - Los hitos por certificación solo son exigibles en la parte certificada. El saldo total de la obra incluye lo no certificado; el saldo exigible, no.
 

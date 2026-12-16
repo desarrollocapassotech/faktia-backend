@@ -392,7 +392,7 @@ export class CuentaCorrienteService {
     await this.imputarProyecto(tx, tenantId, proyectoId);
   }
 
-  /** Tipo de cambio para un pago: el editado, el fijo del proyecto o la cotización de ARCA del día. */
+  /** Tipo de cambio para un pago: el editado, el fijo del proyecto o el dólar oficial del día. */
   tipoCambioPara(tenantId: string, editado: string | null | undefined, fijoProyecto: Prisma.Decimal | null | undefined) {
     return elegirTipoCambio(editado, fijoProyecto?.toString() ?? null, () => this.cotizacion.cotizacionDolar(tenantId));
   }

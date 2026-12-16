@@ -243,7 +243,7 @@ export class EntregaDto {
   @Matches(MONTO, { message: `importe ${MSJ_MONTO}` })
   importe: string;
 
-  /** Pesos por dólar si la entrega no está en la moneda del proyecto. Sin esto: fijo del proyecto o ARCA. */
+  /** Pesos por dólar si la entrega no está en la moneda del proyecto. Sin esto: fijo del proyecto o dólar oficial. */
   @IsOptional()
   @Matches(TC, { message: 'tipoCambio debe ser un número con punto decimal.' })
   tipoCambio?: string;

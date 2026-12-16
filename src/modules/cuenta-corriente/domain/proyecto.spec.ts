@@ -129,12 +129,12 @@ describe('tipo de cambio', () => {
   it('sin TC entre monedas distintas, error', () => {
     expect(() => convertir('1', 'ARS', 'USD')).toThrow();
   });
-  it('prioridad: editado en el pago, fijo del proyecto, cotización de ARCA', async () => {
-    const arca = jest.fn(async () => '1400');
-    await expect(elegirTipoCambio('1500', '1300', arca)).resolves.toMatchObject({ fuente: 'PAGO' });
-    await expect(elegirTipoCambio(null, '1300', arca)).resolves.toMatchObject({ fuente: 'PROYECTO' });
-    expect(arca).not.toHaveBeenCalled();
-    const r = await elegirTipoCambio(undefined, null, arca);
-    expect([r.fuente, r.valor.toFixed(0)]).toEqual(['ARCA', '1400']);
+  it('prioridad: editado en el pago, fijo del proyecto, dólar oficial', async () => {
+    const oficial = jest.fn(async () => ({ valor: '1400', fuente: 'OFICIAL' as const }));
+    await expect(elegirTipoCambio('1500', '1300', oficial)).resolves.toMatchObject({ fuente: 'PAGO' });
+    await expect(elegirTipoCambio(null, '1300', oficial)).resolves.toMatchObject({ fuente: 'PROYECTO' });
+    expect(oficial).not.toHaveBeenCalled();
+    const r = await elegirTipoCambio(undefined, null, oficial);
+    expect([r.fuente, r.valor.toFixed(0)]).toEqual(['OFICIAL', '1400']);
   });
 });

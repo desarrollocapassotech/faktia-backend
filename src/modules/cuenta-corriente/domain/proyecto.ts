@@ -128,11 +128,11 @@ export function convertir(importe: Decimal.Value, origen: Moneda, destino: Moned
 export function elegirTipoCambio(
   editado: Decimal.Value | null | undefined,
   fijoProyecto: Decimal.Value | null | undefined,
-  oficial: () => Promise<Decimal.Value>,
-): Promise<{ valor: Decimal; fuente: 'PAGO' | 'PROYECTO' | 'ARCA' }> {
+  oficial: () => Promise<{ valor: Decimal.Value; fuente: 'OFICIAL' | 'ARCA' }>,
+): Promise<{ valor: Decimal; fuente: 'PAGO' | 'PROYECTO' | 'OFICIAL' | 'ARCA' }> {
   if (editado != null && new Decimal(editado).gt(0)) return Promise.resolve({ valor: new Decimal(editado), fuente: 'PAGO' });
   if (fijoProyecto != null && new Decimal(fijoProyecto).gt(0)) return Promise.resolve({ valor: new Decimal(fijoProyecto), fuente: 'PROYECTO' });
-  return oficial().then((v) => ({ valor: new Decimal(v), fuente: 'ARCA' as const }));
+  return oficial().then(({ valor, fuente }) => ({ valor: new Decimal(valor), fuente }));
 }
 
 export interface HitoPlan {

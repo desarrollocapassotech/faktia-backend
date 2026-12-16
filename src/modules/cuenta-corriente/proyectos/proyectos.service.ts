@@ -630,7 +630,7 @@ export class ProyectosService {
     };
   }
 
-  /** Tipo de cambio sugerido para una entrega: el fijo del proyecto o la cotización de ARCA del día. */
+  /** Tipo de cambio sugerido para una entrega: el fijo del proyecto o el dólar oficial del día. */
   async cotizacion(tenantId: string, proyectoId?: string) {
     const fijo = proyectoId ? (await this.buscar(tenantId, proyectoId)).tipoCambioFijo : null;
     const tc = await this.cc.tipoCambioPara(tenantId, null, fijo);

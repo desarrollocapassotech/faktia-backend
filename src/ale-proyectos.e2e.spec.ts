@@ -26,7 +26,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
   let tenantId: string;
   let puntoVentaId: string;
   const prisma = new PrismaService();
-  const cotizacion = { cotizacionDolar: jest.fn(async () => '1450') };
+  const cotizacion = { cotizacionDolar: jest.fn(async () => ({ valor: '1450', fuente: 'OFICIAL' as const })) };
   const ids: Record<string, string> = {};
 
   async function http(metodo: string, ruta: string, body?: unknown): Promise<{ status: number; body: Json }> {

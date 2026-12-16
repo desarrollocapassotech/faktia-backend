@@ -1319,7 +1319,7 @@ Se crea en la Fase 1.
 - **Certificaciones** (`CertificacionHito`): parte exigible de un hito por certificación; su suma no supera el hito. Saldo total = DEBE − HABER; saldo exigible = total − lo que falta certificar. Imputación, vencidos, resumen y avisos trabajan sobre lo exigible.
 - **Imputación por proyecto:** un HABER con proyecto se imputa solo a DEBE de ese proyecto (hitos por orden, después por vencimiento); sin proyecto, solo a DEBE sin proyecto. `imputarProyecto` corre después de cada cambio y nunca toca lo ya imputado.
 - **`ModoIvaProyecto`:** `MAS_IVA` (default; la factura suma IVA + tributos, la NC los resta), `ACORDADO_FINAL` (la factura queda en $0). Sin acordado, la factura suma su total. Cambiar el modo desimputa, recalcula y vuelve a imputar.
-- **Tipo de cambio:** editado en el pago → `Proyecto.tipoCambioFijo` → cotización de ARCA (`FEParamGetCotizacion`, puerto `PROVEEDOR_COTIZACION`). Se guardan `monedaOrigen`, `importeOrigen` y `tipoCambio`.
+- **Tipo de cambio:** editado en el pago → `Proyecto.tipoCambioFijo` → dólar oficial, venta (dolarapi.com; si falla, `FEParamGetCotizacion` de ARCA), puerto `PROVEEDOR_COTIZACION`. Las facturas en USD usan siempre la de ARCA. Se guardan `monedaOrigen`, `importeOrigen` y `tipoCambio`.
 - **Recibos de obra:** `Recibo.proyectoId` + `estadoProyecto` (copia del estado al guardar) que el PDF muestra (acordado, entregas, saldo, pendientes, equivalencia). Anular un recibo lo marca y la cuenta revierte el cobro con un DEBE origen `ANULACION` imputado a él.
 
 ### D8. Módulos por empresa
