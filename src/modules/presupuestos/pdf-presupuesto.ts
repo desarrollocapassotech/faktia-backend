@@ -4,7 +4,8 @@ import { metrosCuadrados, type Superficie } from './domain/presupuesto';
 
 /** Lo que el PDF necesita de un presupuesto (la vista del servicio). */
 export interface PresupuestoParaPdf {
-  numero: string;
+  /** null: vista previa de uno que todavía no se guardó (el número se asigna al guardar). */
+  numero: string | null;
   fecha: string;
   fechaVencimiento: string;
   titulo: string | null;
@@ -67,9 +68,12 @@ export function observacionParaPdf(o: { texto: string; valor?: string }): string
   return aParrafosPdf(textoObservacion({ texto: html(o.texto), valor: o.valor === undefined ? undefined : html(o.valor) }));
 }
 
-export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<EstiloDocumento, 'leyenda'>, etiquetaProyecto: string): Promise<Buffer> {
+export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<EstiloDocumento, 'leyenda'>, etiquetaProyecto: string, vistaPrevia = false): Promise<Buffer> {
   const $ = (v: string) => `${p.moneda === 'USD' ? 'US$' : '$'} ${numero(v)}`;
-  const doc = new DocumentoPdf({ ...estilo, leyenda: 'Presupuesto. No válido como factura.' }, `Presupuesto ${p.numero}`);
+  const doc = new DocumentoPdf(
+    { ...estilo, leyenda: vistaPrevia ? 'Vista previa, sin guardar. No válido como factura.' : 'Presupuesto. No válido como factura.' },
+    p.numero ? `Presupuesto ${p.numero}` : 'Vista previa del presupuesto',
+  );
   const e = p.emisor;
   doc.encabezado(
     {
@@ -111,7 +115,7 @@ export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<
             { titulo: 'Cant.', ancho: 0.1, alinear: 'center', numero: true },
             { titulo: 'Descripción', ancho: 0.9 },
           ],
-      p.items.map((i) => (porItem ? [i.cantidad ?? '', aParrafosPdf(i.descripcion), i.importe ? $(i.importe) : ''] : [i.cantidad ?? '', aParrafosPdf(i.descripcion)])),
+      p.items.map((i) => (porItem ? [i.cantidad ?? '', aParrafosPdf(i.descripcion), i.importe ? $(i.importe) : 'Incluido'] : [i.cantidad ?? '', aParrafosPdf(i.descripcion)])),
     );
   }
 

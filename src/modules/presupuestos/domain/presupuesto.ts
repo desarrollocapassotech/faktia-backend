@@ -37,9 +37,48 @@ export function metrosCuadrados(s: Superficie | null | undefined): Decimal | nul
   return null;
 }
 
+/** Cantidad escrita como medidas: "10 x 12 m", "10 m × 12 m", "3 x 10 x 12". */
+const MEDIDAS = /^\s*\d[\d.,]*(?:\s*(?:m|mts?|metros?)?\.?\s*(?:x|×|\*|por)\s*\d[\d.,]*)+/i;
+
+/**
+ * Número con el que empieza la cantidad ("4", "120 m²", "1.200,5 kg"), en formato argentino. Si son
+ * medidas ("10 x 12 m"), se multiplican. Sin número ("" o "varios") cuenta como 1: el importe unitario
+ * es el del renglón.
+ */
+export function cantidadNumerica(cantidad: string | null | undefined): Decimal {
+  const texto = cantidad ?? '';
+  const factores = (MEDIDAS.exec(texto)?.[0] ?? /^\s*\d[\d.,]*/.exec(texto)?.[0] ?? '').match(/\d[\d.,]*/g) ?? [];
+  return factores.reduce((total, f) => total.times(leerCantidad(f)), new Decimal(1));
+}
+
+function leerCantidad(numero: string): Decimal {
+  const t = numero.replace(/[.,]+$/, '');
+  const normal = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
+  return /^\d+(\.\d+)?$/.test(normal) ? new Decimal(normal) : new Decimal(1);
+}
+
+/** Total del renglón: importe unitario × cantidad, redondeado a centavos. */
+export function importeRenglon(importeUnitario: string, cantidad: string | null | undefined): string {
+  const total = new Decimal(importeUnitario).times(cantidadNumerica(cantidad)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  if (total.gte('1e13')) throw new PresupuestoInvalidoError('El importe de un ítem es demasiado grande. Revisá la cantidad.');
+  return total.toFixed(2);
+}
+
+/**
+ * Importe unitario de un renglón guardado antes de que existiera el dato: total ÷ cantidad, solo si da
+ * justo. Si no, null: queda el total tal como se cotizó.
+ */
+export function unitarioDesdeTotal(importe: string, cantidad: string | null | undefined): string | null {
+  const n = cantidadNumerica(cantidad);
+  if (n.isZero()) return null;
+  const unitario = new Decimal(importe).div(n).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  return unitario.times(n).eq(importe) ? unitario.toFixed(2) : null;
+}
+
 /**
  * Subtotal, IVA y total:
- * - por ítem: la suma de los importes de los ítems (todos tienen que tener importe);
+ * - por ítem: la suma de los importes de los ítems; los que no tienen van incluidos en el resto, pero
+ *   alguno tiene que tener;
  * - global: el importe global;
  * - por superficie: m² × precio por m², o el importe global si no hay precio.
  * IVA solo si se discrimina (alícuota del presupuesto); "no incluye" y "sin IVA" no lo suman.
@@ -54,8 +93,9 @@ export function calcularTotales(p: {
 }): { subtotal: Decimal; iva: Decimal; total: Decimal } {
   let subtotal: Decimal;
   if (p.formaCotizar === 'POR_ITEM') {
-    if (p.items.some((i) => i.importe == null || i.importe === '')) throw new PresupuestoInvalidoError('Cotizando por ítem, cada ítem necesita su importe.');
-    subtotal = p.items.reduce((s, i) => s.plus(i.importe!), new Decimal(0));
+    const importes = p.items.flatMap((i) => i.importe || []);
+    if (p.items.length && !importes.length) throw new PresupuestoInvalidoError('Poné el importe de algún ítem o el importe total del presupuesto.');
+    subtotal = importes.reduce((s, i) => s.plus(i), new Decimal(0));
   } else if (p.formaCotizar === 'SUPERFICIE') {
     const m2 = metrosCuadrados(p.superficie);
     if (!m2) throw new PresupuestoInvalidoError('Cotizando por superficie, cargá las medidas o los metros cuadrados.');

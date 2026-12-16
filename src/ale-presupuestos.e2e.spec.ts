@@ -15,6 +15,9 @@ import { cuitDePrueba } from './shared/testing/datos';
 
 const PASSWORD = 'clave-de-prueba-e2e-1';
 const hayBase = Boolean(process.env.DATABASE_URL);
+// Fechas relativas a hoy: con fechas fijas, los presupuestos de la prueba terminan vencidos.
+const enDias = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(Date.now() + n * 86_400_000));
+const HOY = enDias(0);
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 (hayBase ? describe : describe.skip)('Ale Herrería: presupuestos (e2e)', () => {
@@ -93,7 +96,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
   it('Diego Streck, por ítem: P-0000001, vence a los 15 días, el formato se sanea', async () => {
     const p = await ok('POST', '/presupuestos', {
       clienteId: ids.diego,
-      fecha: '2026-11-26',
+      fecha: HOY,
       titulo: 'Portón y rejas',
       lugar: 'General Ramírez',
       moneda: 'ARS',
@@ -107,7 +110,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
       observaciones: [{ texto: 'Plazo de obra: {valor}.', valor: '20 días hábiles' }],
     });
     ids.diegoP = p.id;
-    expect(p).toMatchObject({ numero: 'P-0000001', fechaVencimiento: '2026-12-11', estado: 'BORRADOR', subtotal: '1850000.00', total: '1850000.00' });
+    expect(p).toMatchObject({ numero: 'P-0000001', fechaVencimiento: enDias(15), estado: 'BORRADOR', subtotal: '1850000.00', total: '1850000.00' });
     expect(p.items[0].descripcion).toBe('<p><b>Portón corredizo</b> de caño estructural</p>');
     expect(p.items[1].descripcion).toContain('<span style="color:#ff0000">hierro macizo</span>');
     expect(p.cliente).toMatchObject({ razonSocial: 'Diego Streck', documento: null });
@@ -119,7 +122,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
   it('Municipalidad, total global con IVA discriminado al 21%', async () => {
     const p = await ok('POST', '/presupuestos', {
       clienteId: ids.muni,
-      fecha: '2026-11-26',
+      fecha: HOY,
       titulo: 'Reparación de techos del corralón',
       moneda: 'ARS',
       formaCotizar: 'GLOBAL',
@@ -134,8 +137,8 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
   it('LAR por superficie; aceptado crea la obra con el acordado y los hitos', async () => {
     const p = await ok('POST', '/presupuestos', {
       clienteId: ids.lar,
-      fecha: '2026-10-01',
-      fechaVencimiento: '2026-12-31',
+      fecha: HOY,
+      fechaVencimiento: enDias(60),
       titulo: 'Galpón sucursal Costa Doll',
       lugar: 'Costa Doll',
       moneda: 'ARS',
@@ -148,7 +151,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     expect(p).toMatchObject({ numero: 'P-0000003', subtotal: '17300000.00' });
     expect((await http('POST', `/presupuestos/${p.id}/proyecto`, {})).status).toBe(400); // todavía no está aceptado
     await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ENVIADO' });
-    const cambio = { clienteId: ids.lar, fecha: '2026-10-01', moneda: 'ARS', formaCotizar: 'GLOBAL', importeGlobal: '1', ivaModo: 'SIN_IVA', items: [{ descripcion: 'x' }] };
+    const cambio = { clienteId: ids.lar, fecha: HOY, moneda: 'ARS', formaCotizar: 'GLOBAL', importeGlobal: '1', ivaModo: 'SIN_IVA', items: [{ descripcion: 'x' }] };
     expect((await http('PUT', `/presupuestos/${p.id}`, cambio)).status).toBe(409); // enviado no se edita
     await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ACEPTADO' });
     const r = await ok('POST', `/presupuestos/${p.id}/proyecto`, {
@@ -188,10 +191,65 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     expect(dup.estado).toBe('BORRADOR');
   });
 
+  it('los ítems nuevos se guardan en la biblioteca con su importe unitario, sin repetidos', async () => {
+    const biblioteca = async () => ((await ok('GET', '/presupuestos/biblioteca/items')) as unknown as Json[]).filter((i) => /baranda/i.test(i.descripcion));
+    const datos = (descripcion: string, importeUnitario: string, cantidad = '3 m') => ({ clienteId: ids.diego, fecha: HOY, moneda: 'ARS', formaCotizar: 'POR_ITEM', ivaModo: 'SIN_IVA', items: [{ descripcion, importeUnitario, cantidad }] });
+    const p = await ok('POST', '/presupuestos', datos('<p>Baranda de acero</p>', '1500.50'));
+    expect(p.total).toBe('4501.50'); // 3 × 1500,50: lo calcula el servidor
+    expect(p.items[0]).toMatchObject({ importeUnitario: '1500.50', importe: '4501.50' });
+    expect(await biblioteca()).toEqual([expect.objectContaining({ descripcion: '<p>Baranda de acero</p>', importeUnitario: '1500.50', moneda: 'ARS' })]);
+    // Mismo texto con otro formato e importe: no se repite, queda el último importe.
+    await ok('POST', '/presupuestos', datos('<p><b>BARANDA</b> de acero.</p>', '1800'));
+    const [item, ...otros] = await biblioteca();
+    expect(otros).toHaveLength(0);
+    expect(item.importeUnitario).toBe('1800.00');
+    expect((await http('POST', '/presupuestos/biblioteca/items', { descripcion: 'baranda de acero' })).status).toBe(409);
+    expect((await ok('PUT', `/presupuestos/biblioteca/items/${item.id}`, { descripcion: item.descripcion, importeUnitario: '1900' })).importeUnitario).toBe('1900.00');
+    // Dos guardados a la vez no lo repiten, y duplicar no agrega nada.
+    await Promise.all([1, 2, 3].map(() => ok('POST', '/presupuestos', datos('<p>Baranda de vidrio</p>', '10'))));
+    expect(await biblioteca()).toHaveLength(2);
+    // Lo que se quitó a mano no vuelve al guardar de nuevo el mismo presupuesto ni al duplicarlo.
+    await ok('DELETE', `/presupuestos/biblioteca/items/${item.id}`);
+    await ok('PUT', `/presupuestos/${p.id}`, datos('<p>Baranda de acero</p>', '1500.50'));
+    expect((await ok('POST', `/presupuestos/${p.id}/duplicar`, {})).total).toBe('4501.50');
+    expect(await biblioteca()).toHaveLength(1);
+  });
+
+  it('medidas en la cantidad e ítems incluidos: suma solo los que tienen importe', async () => {
+    const p = await ok('POST', '/presupuestos', {
+      clienteId: ids.diego,
+      fecha: HOY,
+      moneda: 'ARS',
+      formaCotizar: 'POR_ITEM',
+      ivaModo: 'SIN_IVA',
+      items: [{ descripcion: 'Cubierta de chapa', cantidad: '10 x 12 m', importeUnitario: '45000' }, { descripcion: 'Retiro de escombros' }],
+    });
+    expect(p.total).toBe('5400000.00');
+    expect(p.items[0]).toMatchObject({ cantidad: '10 x 12 m', importe: '5400000.00' });
+    expect(p.items[1]).toMatchObject({ importeUnitario: null, importe: null });
+    expect((await http('GET', `/presupuestos/${p.id}/pdf`)).status).toBe(200);
+  });
+
+  it('la vista previa arma el PDF sin guardar nada', async () => {
+    const cuantos = async () => ((await ok('GET', '/presupuestos')) as unknown as Json[]).length;
+    const datos = { clienteId: ids.diego, fecha: HOY, moneda: 'ARS', formaCotizar: 'POR_ITEM', ivaModo: 'SIN_IVA', items: [{ descripcion: 'Tranquera de prueba', importeUnitario: '100' }] };
+    const antes = await cuantos();
+    const pdf = await http('POST', '/presupuestos/vista-previa', datos);
+    expect(pdf.status).toBe(200);
+    expect(pdf.crudo.subarray(0, 4).toString()).toBe('%PDF');
+    expect(await cuantos()).toBe(antes);
+    expect(((await ok('GET', '/presupuestos/biblioteca/items')) as unknown as Json[]).some((i) => /tranquera de prueba/i.test(i.descripcion))).toBe(false);
+    // Editando uno que ya existe: lleva su número y tampoco lo cambia.
+    const p = await ok('POST', '/presupuestos', { ...datos, items: [{ descripcion: 'Escalera', importeUnitario: '50' }] });
+    expect((await http('POST', `/presupuestos/vista-previa?presupuestoId=${p.id}`, datos)).status).toBe(200);
+    expect((await ok('GET', `/presupuestos/${p.id}`)).total).toBe('50.00');
+    expect((await http('POST', '/presupuestos/vista-previa', { ...datos, items: [{ descripcion: 'x' }] })).status).toBe(400);
+  });
+
   it('errores de validación claros y solo se borra un borrador', async () => {
-    const r = await http('POST', '/presupuestos', { clienteId: ids.diego, fecha: '2026-11-26', moneda: 'ARS', formaCotizar: 'POR_ITEM', ivaModo: 'SIN_IVA', items: [{ descripcion: 'Sin importe' }] });
+    const r = await http('POST', '/presupuestos', { clienteId: ids.diego, fecha: HOY, moneda: 'ARS', formaCotizar: 'POR_ITEM', ivaModo: 'SIN_IVA', items: [{ descripcion: 'Sin importe' }] });
     expect(r.status).toBe(400);
-    expect(r.body.message).toMatch(/cada ítem/);
+    expect(r.body.message).toMatch(/algún ítem/);
     expect((await http('DELETE', `/presupuestos/${ids.diegoP}`)).status).toBe(400);
   });
 });

@@ -41,7 +41,13 @@ export class ItemPresupuestoDto {
   @MaxLength(20000)
   descripcion: string;
 
-  /** Solo cotizando por ítem: total del renglón. */
+  /** Solo cotizando por ítem (sin importe, el ítem va incluido en el resto). Con él, el total del renglón (unitario × cantidad) lo calcula el servidor. */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Matches(MONTO, { message: `importeUnitario ${MSJ_MONTO}` })
+  importeUnitario?: string | null;
+
+  /** Solo cotizando por ítem y sin importe unitario: total del renglón. */
   @IsOptional()
   @ValidateIf((_, v) => v !== null)
   @Matches(MONTO, { message: `importe ${MSJ_MONTO}` })
@@ -219,22 +225,20 @@ export class ListarPresupuestosQuery {
 }
 
 export class ItemBibliotecaDto {
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: 'Falta el título.' })
-  @MaxLength(120)
-  titulo: string;
-
   @IsString()
   @IsNotEmpty({ message: 'Falta la descripción.' })
   @MaxLength(20000)
   descripcion: string;
 
   @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(60)
-  categoria?: string;
+  @ValidateIf((_, v) => v !== null)
+  @Matches(MONTO, { message: `importeUnitario ${MSJ_MONTO}` })
+  importeUnitario?: string | null;
+
+  /** Moneda del importe unitario. */
+  @IsOptional()
+  @IsEnum(Moneda)
+  moneda?: Moneda;
 
   @IsOptional()
   @IsBoolean()

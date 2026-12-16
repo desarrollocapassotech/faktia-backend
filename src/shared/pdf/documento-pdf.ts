@@ -12,6 +12,7 @@ const PAGE_H = 841.89;
 const M = 40;
 const CW = PAGE_W - M * 2;
 const PIE = 28;
+const LOGO = { ancho: 200, alto: 60 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const NUM = { features: ['tnum'] as PDFKit.Mixins.OpenTypeFeatures[] };
 
@@ -82,24 +83,36 @@ export class DocumentoPdf {
     if (this.y + alto > this.limite) this.nuevaPagina();
   }
 
-  /** Logo y datos de la empresa a la izquierda; título, número y fechas a la derecha. */
+  /** Dibuja el logo arriba a la izquierda y devuelve dónde termina (null si no hay o no se puede leer). */
+  private logo(): number | null {
+    if (!this.estilo.logo?.length) return null;
+    try {
+      // openImage no está en los tipos de pdfkit. Las fotos acostadas del celular (EXIF) se dibujan giradas.
+      const imagen = (this.doc as unknown as { openImage(b: Buffer): { width: number; height: number; orientation?: number } }).openImage(this.estilo.logo);
+      const girada = (imagen.orientation ?? 1) > 4;
+      const [ancho, alto] = girada ? [imagen.height, imagen.width] : [imagen.width, imagen.height];
+      this.doc.image(this.estilo.logo, M, this.y, { fit: [LOGO.ancho, LOGO.alto] });
+      return this.y + alto * Math.min(LOGO.ancho / ancho, LOGO.alto / alto);
+    } catch {
+      return null; // logo ilegible: se omite
+    }
+  }
+
+  /**
+   * Título, número y fechas a la derecha. A la izquierda, sin logo, los datos de la empresa; con logo, el
+   * logo y el nombre, y los datos van debajo en dos columnas a todo el ancho para no desperdiciar hoja.
+   */
   encabezado(emisor: ParteDocumento, titulo: string, numero: string | null, datos: Array<[string, string]>) {
     const d = this.doc;
     const y0 = this.y;
     const mitad = M + CW * 0.56;
-    let ey = y0;
-    if (this.estilo.logo?.length) {
-      try {
-        d.image(this.estilo.logo, M, ey, { fit: [170, 60] });
-        ey += 66;
-      } catch {
-        // logo ilegible: se omite
-      }
-    }
     const anchoIzq = mitad - M - 16;
-    d.font(FUENTE.seminegrita).fontSize(11).fillColor(this.primario).text(emisor.nombre, M, ey, { width: anchoIzq });
-    d.font(FUENTE.normal).fontSize(8).fillColor(COLORES_PDF.grafito);
-    for (const l of emisor.lineas) d.text(l, { width: anchoIzq, ...NUM });
+    const finLogo = this.logo();
+    d.font(FUENTE.seminegrita).fontSize(11).fillColor(this.primario).text(emisor.nombre, M, finLogo === null ? y0 : finLogo + 8, { width: anchoIzq });
+    if (finLogo === null) {
+      d.font(FUENTE.normal).fontSize(8).fillColor(COLORES_PDF.grafito);
+      for (const l of emisor.lineas) d.text(l, { width: anchoIzq, ...NUM });
+    }
     const finIzq = d.y;
 
     d.font(FUENTE.seminegrita).fontSize(18).fillColor(this.primario).text(titulo, mitad, y0, { width: M + CW - mitad, align: 'right' });
@@ -117,9 +130,27 @@ export class DocumentoPdf {
       d.font(FUENTE.normal).fontSize(7).fillColor(COLORES_PDF.grisTexto).text(this.estilo.leyenda, mitad, ry + 3, { width: M + CW - mitad, align: 'right' });
       ry = d.y;
     }
-    this.y = Math.max(finIzq, ry) + 12;
+    this.y = Math.max(finIzq, ry);
+    if (finLogo !== null) this.enDosColumnas(emisor.lineas);
+    this.y += 10;
     d.moveTo(M, this.y).lineTo(M + CW, this.y).lineWidth(1).stroke(this.primario);
     this.y += 14;
+  }
+
+  /** Renglones chicos en dos columnas, completando primero la izquierda (mismas columnas que `datos`). */
+  private enDosColumnas(lineas: string[]) {
+    const d = this.doc;
+    const porColumna = Math.ceil(lineas.length / 2);
+    this.y += 4;
+    for (let i = 0; i < porColumna; i++) {
+      let fin = this.y;
+      [lineas[i], lineas[i + porColumna]].forEach((l, j) => {
+        if (!l) return;
+        d.font(FUENTE.normal).fontSize(8).fillColor(COLORES_PDF.grafito).text(l, M + j * (CW / 2), this.y, { width: CW / 2 - 12, ...NUM });
+        fin = Math.max(fin, d.y);
+      });
+      this.y = fin + 1;
+    }
   }
 
   /** Datos en dos columnas de pares etiqueta / valor (cliente, lugar de la obra…). */

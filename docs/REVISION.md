@@ -69,7 +69,7 @@ Verificado en este entorno, con un Postgres 16 local: las 5 migraciones nuevas a
 - **Biblioteca:** ítems frecuentes (plantillas que se copian) y observaciones con `{valor}` a completar, `porDefecto` y valor sugerido. Carga inicial de herrería: `npm run biblioteca-presupuestos -- --slug …` o el botón en la pantalla.
 - **Estados:** borrador, enviado, aceptado, rechazado y vencido. Solo se edita un borrador. Pasa solo a vencido (al consultar y con un cron diario). Duplicar (con fecha y número nuevos) y "duplicar y reemplazar" (el original queda rechazado).
 - **Snapshots** del cliente y del emisor en cada guardado del borrador.
-- **Crear la obra** desde un presupuesto aceptado: cliente, nombre (trabajo o lugar), ubicación, moneda, acordado y hitos (la pantalla muestra la condición de pago para cargarlos).
+- **Crear la obra** desde un presupuesto aceptado: cliente, nombre (trabajo), ubicación, moneda, acordado y hitos (la pantalla muestra la condición de pago para cargarlos).
 - **PDF** con el layout compartido nuevo (`src/shared/pdf/documento-pdf.ts`): encabezado con logo y datos de la empresa, cliente, obra, ítems con formato, superficie, totales, observaciones con valores y firma.
 - Frontend: listado con filtros por estado, editor (cliente con alta rápida, biblioteca, editor de texto con formato, formas de cotizar, IVA, observaciones, notas, totales en vivo), acciones por estado, crear obra y la pantalla de biblioteca.
 - Tests: `formato.spec.ts`, `presupuesto.spec.ts` (Diego Streck, Municipalidad, LAR), e2e `src/ale-presupuestos.e2e.spec.ts` y aislamiento ampliado.

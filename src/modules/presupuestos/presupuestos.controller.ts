@@ -79,6 +79,17 @@ export class PresupuestosController {
 
   // ── Presupuesto ──
 
+  /** PDF de lo que se está cargando, sin guardarlo (al editar, con el id para que lleve su número). */
+  @Post('vista-previa')
+  @HttpCode(200)
+  async vistaPrevia(@CurrentAuth() auth: AuthContext, @Body() dto: GuardarPresupuestoDto, @Res() res: Response, @Query('presupuestoId') presupuestoId?: string) {
+    const pdf = await this.presupuestos.vistaPrevia(auth.tenantId, dto, presupuestoId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline; filename="Vista_previa.pdf"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(pdf);
+  }
+
   @Get(':id')
   obtener(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     return this.presupuestos.obtener(auth.tenantId, id);

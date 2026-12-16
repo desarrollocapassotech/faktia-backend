@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { Prisma, type EstadoPresupuesto, type Presupuesto, type PresupuestoItem } from '@prisma/client';
+import { Prisma, type EstadoPresupuesto, type ItemBiblioteca, type Moneda, type Presupuesto, type PresupuestoItem } from '@prisma/client';
 import type { AuthContext } from '../auth';
 import { ClientesService } from '../clientes';
 import { ProyectosService } from '../cuenta-corriente';
@@ -9,15 +9,18 @@ import { EMAIL_PORT, type EmailPort } from '../../shared/email/email';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { formatearCuit } from '../../shared/util/cuit';
 import { ITEMS_INICIALES, OBSERVACIONES_INICIALES } from './biblioteca-inicial';
+import { cambiosBiblioteca, claveDescripcion, type ItemGuardado, type ItemUsado } from './domain/biblioteca';
 import { asuntoPresupuesto, htmlPresupuesto, textoPresupuesto, type CorreoPresupuesto } from './domain/correo-presupuesto';
 import { formatoEnLinea, sanearFormato, textoPlano } from './domain/formato';
 import {
   acordadoDesdePresupuesto,
   calcularTotales,
   estadoVigente,
+  importeRenglon,
   numeroPresupuesto,
   PresupuestoInvalidoError,
   puedePasar,
+  unitarioDesdeTotal,
   vencimientoPorValidez,
   type Superficie,
 } from './domain/presupuesto';
@@ -167,9 +170,14 @@ export class PresupuestosService {
       proyectoId: p.proyectoId,
       duplicadoDeId: p.duplicadoDeId,
       editable: p.estado === 'BORRADOR',
-      items: p.items.map((i) => ({ id: i.id, orden: i.orden, cantidad: i.cantidad, descripcion: i.descripcion, importe: i.importe?.toFixed(2) ?? null })),
+      items: p.items.map((i) => ({ id: i.id, orden: i.orden, cantidad: i.cantidad, descripcion: i.descripcion, importeUnitario: this.unitario(i), importe: i.importe?.toFixed(2) ?? null })),
       createdAt: p.createdAt,
     };
+  }
+
+  /** Importe unitario del renglón; en los presupuestos viejos se deduce del total (null si no da justo). */
+  private unitario(i: PresupuestoItem): string | null {
+    return i.importeUnitario?.toFixed(2) ?? (i.importe ? unitarioDesdeTotal(i.importe.toString(), i.cantidad) : null);
   }
 
   async obtener(tenantId: string, id: string) {
@@ -208,17 +216,19 @@ export class PresupuestosService {
     const { diasValidezPresupuesto } = await this.tenants.obtenerPreferencias(tenantId);
     const fechaVencimiento = dto.fechaVencimiento ?? vencimientoPorValidez(dto.fecha, diasValidezPresupuesto);
     if (fechaVencimiento < dto.fecha) throw new BadRequestException('El vencimiento no puede ser anterior a la fecha.');
-    const items = dto.items
-      .map((i, n) => ({
-        orden: n + 1,
-        cantidad: i.cantidad?.trim() || null,
-        descripcion: sanearFormato(i.descripcion),
-        importe: dto.formaCotizar === 'POR_ITEM' ? (i.importe ?? null) : null,
-      }))
-      .filter((i) => textoPlano(i.descripcion));
     const superficie = dto.formaCotizar === 'SUPERFICIE' ? (dto.superficie ?? null) : null;
+    const porItem = dto.formaCotizar === 'POR_ITEM';
+    let items;
     let totales;
     try {
+      items = dto.items
+        .map((i, n) => {
+          const cantidad = i.cantidad?.trim() || null;
+          const importeUnitario = porItem ? (i.importeUnitario ?? null) : null;
+          const importe = importeUnitario !== null ? importeRenglon(importeUnitario, cantidad) : porItem ? (i.importe ?? null) : null;
+          return { orden: n + 1, cantidad, descripcion: sanearFormato(i.descripcion), importeUnitario, importe };
+        })
+        .filter((i) => textoPlano(i.descripcion));
       totales = calcularTotales({
         formaCotizar: dto.formaCotizar,
         items,
@@ -281,6 +291,8 @@ export class PresupuestosService {
           items: { create: items },
         },
       });
+      // Un duplicado no trae ítems nuevos: son los del original.
+      if (!duplicadoDeId) await this.sumarABiblioteca(tx, tenantId, dto.moneda, items);
       return p.id;
     }, TX);
     return this.obtener(tenantId, id);
@@ -298,6 +310,9 @@ export class PresupuestosService {
         where: { tenantId_id: { tenantId, id } },
         data: { ...datos, clienteSnapshot: { ...snap.cliente }, emisorSnapshot: { ...snap.emisor }, items: { create: items } },
       });
+      // Solo lo que cambió en esta edición: lo que se quitó a mano de la biblioteca no vuelve al guardar otra vez.
+      const anteriores = actual.items.map((i) => ({ descripcion: i.descripcion, importeUnitario: this.unitario(i) }));
+      await this.sumarABiblioteca(tx, tenantId, dto.moneda, items, anteriores);
     }, TX);
     return this.obtener(tenantId, id);
   }
@@ -335,7 +350,7 @@ export class PresupuestosService {
         importeGlobal: p.importeGlobal?.toFixed(2) ?? null,
         ivaModo: p.ivaModo,
         alicuotaIva: p.alicuotaIva.toString(),
-        items: p.items.map((i) => ({ cantidad: i.cantidad ?? undefined, descripcion: i.descripcion, importe: i.importe?.toFixed(2) ?? null })),
+        items: p.items.map((i) => ({ cantidad: i.cantidad ?? undefined, descripcion: i.descripcion, importeUnitario: i.importeUnitario?.toFixed(2) ?? null, importe: i.importe?.toFixed(2) ?? null })),
         observaciones: p.observaciones as Array<{ texto: string; valor?: string }>,
         notas: p.notas ?? undefined,
       },
@@ -368,6 +383,34 @@ export class PresupuestosService {
     });
     await this.prisma.presupuesto.update({ where: { tenantId_id: { tenantId: auth.tenantId, id } }, data: { proyectoId: proyecto.id } });
     return { proyectoId: proyecto.id };
+  }
+
+  /**
+   * PDF de lo que se está cargando, sin guardar nada. Con `presupuestoId` (al editar) lleva su número; uno
+   * nuevo va sin número, porque se asigna al guardar.
+   */
+  async vistaPrevia(tenantId: string, dto: GuardarPresupuestoDto, presupuestoId?: string) {
+    const actual = presupuestoId ? await this.buscar(tenantId, presupuestoId) : null;
+    const [datos, snap, plantilla, { etiquetaProyecto }] = await Promise.all([
+      this.datos(tenantId, dto),
+      this.snapshots(tenantId, dto.clienteId),
+      this.tenants.obtenerPlantilla(tenantId),
+      this.tenants.obtenerPreferencias(tenantId),
+    ]);
+    return generarPdfPresupuesto(
+      {
+        ...datos,
+        numero: actual ? numeroPresupuesto(actual.numero) : null,
+        fecha: aYmd(datos.fecha),
+        fechaVencimiento: aYmd(datos.fechaVencimiento),
+        superficie: dto.formaCotizar === 'SUPERFICIE' ? (dto.superficie ?? null) : null,
+        cliente: snap.cliente,
+        emisor: snap.emisor,
+      },
+      { colorPrimario: plantilla.colorPrimario, logo: plantilla.logo, firmaTexto: plantilla.firmaTexto },
+      etiquetaProyecto,
+      true,
+    );
   }
 
   async pdf(tenantId: string, id: string) {
@@ -431,36 +474,61 @@ export class PresupuestosService {
     });
   }
 
-  listarItems(tenantId: string, incluirInactivos = false) {
-    return this.prisma.itemBiblioteca.findMany({
-      where: { tenantId, ...(incluirInactivos ? {} : { activo: true }) },
-      orderBy: [{ categoria: 'asc' }, { titulo: 'asc' }],
-    });
+  private vistaItem(i: ItemBiblioteca) {
+    return { id: i.id, descripcion: i.descripcion, importeUnitario: i.importeUnitario?.toFixed(2) ?? null, moneda: i.moneda, activo: i.activo };
   }
 
-  crearItem(tenantId: string, dto: ItemBibliotecaDto) {
-    return this.conflicto(
-      () => this.prisma.itemBiblioteca.create({ data: { tenantId, titulo: dto.titulo, descripcion: sanearFormato(dto.descripcion), categoria: dto.categoria || null, activo: dto.activo ?? true } }),
-      'Ya hay un ítem con ese título.',
-    );
+  /** Todos los ítems de la empresa, con la biblioteca bloqueada hasta el final de la transacción (dos guardados a la vez no repiten ítems). */
+  private async itemsConLock(tx: Prisma.TransactionClient, tenantId: string): Promise<ItemGuardado[]> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`biblioteca:${tenantId}`}))`;
+    const items = await tx.itemBiblioteca.findMany({ where: { tenantId }, select: { id: true, titulo: true, descripcion: true, importeUnitario: true, moneda: true } });
+    return items.map((i) => ({ ...i, importeUnitario: i.importeUnitario?.toFixed(2) ?? null }));
+  }
+
+  /** Al guardar un presupuesto: suma los ítems nuevos y deja el último importe unitario (domain/biblioteca.ts). */
+  private async sumarABiblioteca(tx: Prisma.TransactionClient, tenantId: string, moneda: Moneda, items: ItemUsado[], anteriores: ItemUsado[] = []) {
+    const { nuevos, precios } = cambiosBiblioteca({ items, moneda, anteriores, existentes: await this.itemsConLock(tx, tenantId) });
+    if (nuevos.length) await tx.itemBiblioteca.createMany({ data: nuevos.map((i) => ({ tenantId, moneda, ...i })) });
+    for (const { id, importeUnitario } of precios) {
+      await tx.itemBiblioteca.updateMany({ where: { tenantId, id }, data: { importeUnitario, moneda } });
+    }
+  }
+
+  async listarItems(tenantId: string, incluirInactivos = false) {
+    const items = await this.prisma.itemBiblioteca.findMany({ where: { tenantId, ...(incluirInactivos ? {} : { activo: true }) }, orderBy: { titulo: 'asc' } });
+    return items.map((i) => this.vistaItem(i));
+  }
+
+  /** A mano tampoco puede haber dos ítems con la misma descripción. */
+  async crearItem(tenantId: string, dto: ItemBibliotecaDto) {
+    const descripcion = sanearFormato(dto.descripcion);
+    const moneda = dto.moneda ?? 'ARS';
+    const creado = await this.prisma.$transaction(async (tx) => {
+      const existentes = await this.itemsConLock(tx, tenantId);
+      this.verificarDescripcion(descripcion, existentes);
+      const [nuevo] = cambiosBiblioteca({ items: [{ descripcion, importeUnitario: dto.importeUnitario }], moneda, existentes }).nuevos;
+      return tx.itemBiblioteca.create({ data: { tenantId, moneda, activo: dto.activo ?? true, ...nuevo } });
+    }, TX);
+    return this.vistaItem(creado);
   }
 
   async actualizarItem(tenantId: string, id: string, dto: Partial<ItemBibliotecaDto>) {
-    const { count } = await this.conflicto(
-      () =>
-        this.prisma.itemBiblioteca.updateMany({
-          where: { tenantId, id },
-          data: {
-            titulo: dto.titulo,
-            descripcion: dto.descripcion === undefined ? undefined : sanearFormato(dto.descripcion),
-            categoria: dto.categoria === undefined ? undefined : dto.categoria || null,
-            activo: dto.activo,
-          },
-        }),
-      'Ya hay un ítem con ese título.',
-    );
-    if (!count) throw new NotFoundException('No encontramos ese ítem.');
-    return this.prisma.itemBiblioteca.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id } } });
+    const descripcion = dto.descripcion === undefined ? undefined : sanearFormato(dto.descripcion);
+    const item = await this.prisma.$transaction(async (tx) => {
+      const existentes = await this.itemsConLock(tx, tenantId);
+      const actual = existentes.find((i) => i.id === id);
+      if (!actual) throw new NotFoundException('No encontramos ese ítem.');
+      if (descripcion !== undefined && claveDescripcion(descripcion) !== claveDescripcion(actual.descripcion)) this.verificarDescripcion(descripcion, existentes);
+      await tx.itemBiblioteca.updateMany({ where: { tenantId, id }, data: { descripcion, importeUnitario: dto.importeUnitario, moneda: dto.moneda, activo: dto.activo } });
+      return tx.itemBiblioteca.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id } } });
+    }, TX);
+    return this.vistaItem(item);
+  }
+
+  private verificarDescripcion(descripcion: string, existentes: ItemGuardado[]) {
+    const clave = claveDescripcion(descripcion);
+    if (clave.length < 3) throw new BadRequestException('Escribí la descripción del ítem.');
+    if (existentes.some((i) => claveDescripcion(i.descripcion) === clave)) throw new ConflictException('Ya hay un ítem con esa descripción.');
   }
 
   async eliminarItem(tenantId: string, id: string) {
@@ -520,10 +588,11 @@ export class PresupuestosService {
     return { id };
   }
 
-  /** Carga la biblioteca inicial de herrería sin pisar lo que ya exista (por título o texto). */
+  /** Carga la biblioteca inicial de herrería sin pisar ni repetir lo que ya exista. */
   async cargarBibliotecaInicial(tenantId: string) {
+    const claves = new Set((await this.prisma.itemBiblioteca.findMany({ where: { tenantId }, select: { descripcion: true } })).map((i) => claveDescripcion(i.descripcion)));
     const items = await this.prisma.itemBiblioteca.createMany({
-      data: ITEMS_INICIALES.map((i) => ({ tenantId, ...i, descripcion: sanearFormato(i.descripcion) })),
+      data: ITEMS_INICIALES.filter((i) => !claves.has(claveDescripcion(i.descripcion))).map((i) => ({ tenantId, ...i, descripcion: sanearFormato(i.descripcion) })),
       skipDuplicates: true,
     });
     const observaciones = await this.prisma.observacionCatalogo.createMany({

@@ -33,7 +33,7 @@ function filas(c: CorreoPresupuesto): Array<[string, string]> {
   return [
     ['Cliente', c.cliente],
     ...(c.titulo ? ([['Trabajo', c.titulo]] as Array<[string, string]>) : []),
-    ...(c.lugar ? ([[`${c.etiquetaProyecto} o lugar`, c.lugar]] as Array<[string, string]>) : []),
+    ...(c.lugar ? ([[`${c.etiquetaProyecto}`, c.lugar]] as Array<[string, string]>) : []),
     ['Fecha', fechaAr(c.fecha)],
     ['Válido hasta', fechaAr(c.fechaVencimiento)],
   ];
