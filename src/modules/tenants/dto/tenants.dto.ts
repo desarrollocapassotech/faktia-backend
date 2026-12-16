@@ -1,6 +1,10 @@
 import { AmbienteArca, CondicionIva } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
+  IsEmail,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -74,23 +78,31 @@ export class ActualizarPreferenciasDto {
   @MaxLength(40)
   etiquetaProyectoPlural?: string;
 
-  /** Resumen diario por email con lo vencido y lo que vence pronto. */
+  /** Avisos por email: lo que vence pronto (todos los días) y lo vencido (los lunes). */
   @IsOptional()
   @IsBoolean()
   avisosEmail?: boolean;
 
+  /** Correos que reciben los avisos. Vacío: todos los usuarios de la empresa. */
+  @IsOptional()
+  @Transform(({ value }) => (Array.isArray(value) ? value.map((v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : v)) : value))
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Podés cargar hasta 10 correos electrónicos.' })
+  @IsEmail({}, { each: true, message: 'Revisá los correos electrónicos: hay uno mal escrito.' })
+  emailsAvisos?: string[];
+
   /** Cuántos días antes del vencimiento entra en el aviso. */
   @IsOptional()
   @IsInt()
-  @Min(0)
-  @Max(30)
+  @Min(0, { message: 'La anticipación tiene que ser de 0 a 30 días.' })
+  @Max(30, { message: 'La anticipación tiene que ser de 0 a 30 días.' })
   diasAvisoVencimiento?: number;
 
   /** Validez por defecto de un presupuesto nuevo, en días. */
   @IsOptional()
   @IsInt()
-  @Min(1)
-  @Max(365)
+  @Min(1, { message: 'La validez tiene que ser de 1 a 365 días.' })
+  @Max(365, { message: 'La validez tiene que ser de 1 a 365 días.' })
   diasValidezPresupuesto?: number;
 }
 

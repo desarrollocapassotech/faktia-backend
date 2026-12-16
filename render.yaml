@@ -3,7 +3,7 @@ services:
     name: facturador-backend
     runtime: node
     region: ohio # igual que Vialto
-    plan: free
+    plan: 0.5c-512mb # 7 USD por mes; con el gratuito el servidor se duerme y los avisos de las 8 no salen
     branch: main
     buildCommand: npm ci --include=dev && npm run build && npx prisma migrate deploy # --include=dev: con NODE_ENV=production npm saltea el CLI de Nest, typescript y prisma
     startCommand: npm run start:prod

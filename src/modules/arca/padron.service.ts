@@ -1,14 +1,16 @@
 import { HttpException, HttpStatus, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Afip from '@afipsdk/afip.js';
+import { PrismaService } from '../../shared/prisma/prisma.service';
 import { esCuitValido, normalizarCuit } from '../../shared/util/cuit';
 import { mapearPadron, normalizarPem } from './afip-sdk.gateway';
 import { esPersonaInexistente } from './arca-errores';
 import type { DatosPadron } from './arca.types';
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-/** Tope diario de consultas reales a ARCA por tenant (los aciertos de caché no cuentan). */
-const MAX_CONSULTAS_DIARIAS_POR_TENANT = 100;
+/** Límites de consultas reales por mes (los aciertos de caché no cuentan). Se cambian con PADRON_LIMITE_MENSUAL y PADRON_LIMITE_MENSUAL_TOTAL. */
+const LIMITE_MENSUAL_POR_EMPRESA = 50;
+const LIMITE_MENSUAL_TOTAL = 500;
 
 const ENTIDADES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
@@ -28,7 +30,7 @@ function decodificarEntidades(texto: string): string {
  * Padrón de ARCA (ws_sr_constancia_inscripcion) con el certificado de plataforma (`PADRON_*`),
  * no con el de cada empresa: así validan todas, aunque estén en homologación (cuyo padrón es
  * ficticio). Igual que Vialto (core/padron): cuenta de AfipSDK propia para no gastar la cuota de
- * facturación, caché de 7 días por CUIT, tope diario por tenant, y nunca bloquea la carga
+ * facturación, caché de 7 días por CUIT, límite mensual por empresa y total, y nunca bloquea la carga
  * (sin configurar o caído → 503 y se completa a mano).
  */
 @Injectable()
@@ -36,16 +38,18 @@ export class PadronService {
   private readonly logger = new Logger(PadronService.name);
   // En memoria a propósito: una sola instancia. Si se escala a varias, pasar a la base.
   private readonly cache = new Map<string, { datos: DatosPadron | null; vence: number }>();
-  private readonly consultasPorTenant = new Map<string, { dia: string; cantidad: number }>();
   private afip: Afip | null = null;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   configurado(): boolean {
     return ['PADRON_AFIP_SDK_API_KEY', 'PADRON_CUIT', 'PADRON_CERT', 'PADRON_KEY'].every((n) => Boolean(this.config.get<string>(n)));
   }
 
-  /** null = el CUIT no está en el padrón. 503 si no está configurado o ARCA no responde; 429 por el tope diario. */
+  /** null = el CUIT no está en el padrón. 503 si no está configurado o ARCA no responde; 429 por el límite mensual. */
   async consultar(cuitCrudo: string, tenantId: string): Promise<DatosPadron | null> {
     const cuit = normalizarCuit(cuitCrudo);
     if (!esCuitValido(cuit)) throw new HttpException('El CUIT no es válido (revisá el dígito verificador).', HttpStatus.BAD_REQUEST);
@@ -54,7 +58,7 @@ export class PadronService {
     if (enCache && enCache.vence > Date.now()) return enCache.datos;
 
     const afip = this.cliente();
-    this.registrarConsulta(tenantId);
+    await this.registrarConsulta(tenantId);
 
     let datos: DatosPadron | null;
     try {
@@ -95,13 +99,29 @@ export class PadronService {
     return this.afip;
   }
 
-  private registrarConsulta(tenantId: string): void {
-    const dia = new Date().toISOString().slice(0, 10);
-    const actual = this.consultasPorTenant.get(tenantId);
-    const cantidad = actual?.dia === dia ? actual.cantidad : 0;
-    if (cantidad >= MAX_CONSULTAS_DIARIAS_POR_TENANT) {
-      throw new HttpException('Se alcanzó el límite diario de consultas a ARCA. Podés completar los datos a mano.', HttpStatus.TOO_MANY_REQUESTS);
+  /**
+   * Suma una consulta real al mes en curso, o 429 si se llegó al límite de la empresa o al de todo Faktia.
+   * En una sola sentencia: dos pedidos a la vez de la misma empresa no pueden pasarse.
+   */
+  async registrarConsulta(tenantId: string): Promise<void> {
+    const mes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()).slice(0, 7);
+    const porEmpresa = this.limite('PADRON_LIMITE_MENSUAL', LIMITE_MENSUAL_POR_EMPRESA);
+    const total = this.limite('PADRON_LIMITE_MENSUAL_TOTAL', LIMITE_MENSUAL_TOTAL);
+    const sumadas = await this.prisma.$executeRaw`
+      INSERT INTO "consumos_padron" ("tenantId", "mes", "cantidad")
+      SELECT ${tenantId}, ${mes}, 1
+      WHERE ${porEmpresa}::int > 0
+        AND (SELECT COALESCE(SUM("cantidad"), 0) FROM "consumos_padron" WHERE "mes" = ${mes}) < ${total}::int
+      ON CONFLICT ("tenantId", "mes") DO UPDATE SET "cantidad" = "consumos_padron"."cantidad" + 1
+      WHERE "consumos_padron"."cantidad" < ${porEmpresa}::int`;
+    if (sumadas === 0) {
+      this.logger.warn(`Límite mensual del padrón alcanzado (tenant ${tenantId}, ${mes}).`);
+      throw new HttpException('Se alcanzó el límite de búsquedas en ARCA de este mes. Podés completar los datos a mano.', HttpStatus.TOO_MANY_REQUESTS);
     }
-    this.consultasPorTenant.set(tenantId, { dia, cantidad: cantidad + 1 });
+  }
+
+  private limite(variable: string, porDefecto: number): number {
+    const valor = this.config.get<string>(variable)?.trim();
+    return valor && /^\d{1,9}$/.test(valor) ? Number(valor) : porDefecto;
   }
 }

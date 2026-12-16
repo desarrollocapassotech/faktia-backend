@@ -98,6 +98,8 @@ export interface PreferenciasEmpresa {
   etiquetaProyecto: string;
   etiquetaProyectoPlural: string;
   avisosEmail: boolean;
+  /** Quién recibe los avisos. Vacío: todos los usuarios. */
+  emailsAvisos: string[];
   diasAvisoVencimiento: number;
   diasValidezPresupuesto: number;
 }
@@ -423,7 +425,7 @@ export class TenantsService {
   async obtenerPreferencias(tenantId: string): Promise<PreferenciasEmpresa> {
     const t = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { modulosHabilitados: true, etiquetaProyecto: true, etiquetaProyectoPlural: true, avisosEmail: true, diasAvisoVencimiento: true, diasValidezPresupuesto: true },
+      select: { modulosHabilitados: true, etiquetaProyecto: true, etiquetaProyectoPlural: true, avisosEmail: true, emailsAvisos: true, diasAvisoVencimiento: true, diasValidezPresupuesto: true },
     });
     if (!t) throw new NotFoundException('Empresa no encontrada.');
     return {
@@ -431,6 +433,7 @@ export class TenantsService {
       etiquetaProyecto: t.etiquetaProyecto,
       etiquetaProyectoPlural: t.etiquetaProyectoPlural,
       avisosEmail: t.avisosEmail,
+      emailsAvisos: t.emailsAvisos,
       diasAvisoVencimiento: t.diasAvisoVencimiento,
       diasValidezPresupuesto: t.diasValidezPresupuesto,
     };
@@ -444,6 +447,7 @@ export class TenantsService {
         etiquetaProyecto: dto.etiquetaProyecto?.trim(),
         etiquetaProyectoPlural: dto.etiquetaProyectoPlural?.trim(),
         avisosEmail: dto.avisosEmail,
+        emailsAvisos: dto.emailsAvisos && [...new Set(dto.emailsAvisos)],
         diasAvisoVencimiento: dto.diasAvisoVencimiento,
         diasValidezPresupuesto: dto.diasValidezPresupuesto,
       },

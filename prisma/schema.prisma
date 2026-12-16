@@ -138,8 +138,10 @@ model Tenant {
   // Cómo se llama la entidad Proyecto en pantalla y en los documentos (para Ale Herrería: "Obra" / "Obras").
   etiquetaProyecto       String        @default("Proyecto")
   etiquetaProyectoPlural String        @default("Proyectos")
-  // Resumen diario por email a los usuarios con lo vencido y lo que vence en los próximos días.
+  // Avisos por email: lo que vence en los próximos días (todos los días) y lo vencido (los lunes).
   avisosEmail            Boolean       @default(true)
+  // Quién los recibe. Vacío: todos los usuarios de la empresa.
+  emailsAvisos           String[]      @default([])
   diasAvisoVencimiento   Int           @default(3)
   // Validez por defecto de un presupuesto nuevo (días desde su fecha).
   diasValidezPresupuesto Int           @default(15)
@@ -180,8 +182,21 @@ model Tenant {
   materiales            Material[]
   listadosMateriales    ListadoMateriales[]
   renglonesListado      RenglonListado[]
+  consumosPadron        ConsumoPadron[]
 
   @@map("tenants")
+}
+
+/// Búsquedas reales en el padrón de ARCA, por empresa y mes (PadronService controla el límite).
+model ConsumoPadron {
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  mes      String // "2026-12", en hora argentina
+  cantidad Int    @default(0)
+
+  @@id([tenantId, mes])
+  @@index([mes])
+  @@map("consumos_padron")
 }
 
 model PuntoVenta {

@@ -13,7 +13,7 @@ export class AvisosController {
 
   @Get('vista-previa')
   vistaPrevia(@CurrentAuth() auth: AuthContext) {
-    return this.avisos.armar(auth.tenantId);
+    return this.avisos.vistaPrevia(auth.tenantId);
   }
 
   @Get('historial')

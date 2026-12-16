@@ -20,6 +20,16 @@ export interface ResumenAviso {
   url: string;
 }
 
+/** Lo vencido se avisa una vez por semana, los lunes. `hoy`: la fecha a las 00:00 UTC. */
+export const tocaAvisarVencidos = (hoy: Date): boolean => hoy.getUTCDay() === 1;
+
+/** Lo que entra en el correo de `hoy`: lo que está por vencer, todos los días; lo vencido, los lunes. */
+export function resumenDelDia(r: ResumenAviso, hoy: Date): ResumenAviso {
+  return tocaAvisarVencidos(hoy) ? r : { ...r, vencidos: [] };
+}
+
+const tituloProximos = (dias: number) => (dias === 0 ? 'Vence hoy' : dias === 1 ? 'Vence entre hoy y mañana' : `Vence en los próximos ${dias} días`);
+
 const fechaAr = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`;
 const importe = (v: string, moneda: 'ARS' | 'USD') =>
   `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v))}`;
@@ -51,7 +61,7 @@ export function textoAviso(r: ResumenAviso): string {
   return [
     `Resumen de cobranzas de ${r.empresa}.`,
     bloque('Vencido', r.vencidos),
-    bloque(`Vence en los próximos ${r.dias} días`, r.proximos),
+    bloque(tituloProximos(r.dias), r.proximos),
     `Ver la cuenta corriente: ${r.url}`,
   ]
     .filter(Boolean)
@@ -83,9 +93,9 @@ ${items
 <p style="margin:0 0 4px;font-size:20px;font-weight:600;color:#1E3A4C">Resumen de cobranzas</p>
 <p style="margin:0;color:#4A5258">${escapar(r.empresa)}</p>
 ${tabla('Vencido', r.vencidos, '#A3352B')}
-${tabla(`Vence en los próximos ${r.dias} días`, r.proximos, '#1E3A4C')}
+${tabla(tituloProximos(r.dias), r.proximos, '#1E3A4C')}
 <p style="margin:24px 0 0"><a href="${escapar(r.url)}" style="display:inline-block;background:#A84A2C;color:#FFFFFF;text-decoration:none;padding:10px 16px;border-radius:4px;font-weight:600">Ver la cuenta corriente</a></p>
-<p style="margin:16px 0 0;font-size:12px;color:#4A5258">Lo que falta certificar de una obra no aparece acá: no vence. Para dejar de recibir este resumen, desactivalo en Configuración → Preferencias.</p>
+<p style="margin:16px 0 0;font-size:12px;color:#4A5258">Lo que falta certificar de una obra no aparece acá: no vence. Para dejar de recibir este resumen, desactivalo en Configuración → Notificaciones.</p>
 </td></tr></table>
 </td></tr></table></body></html>`;
 }

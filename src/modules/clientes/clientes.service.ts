@@ -129,6 +129,7 @@ export class ClientesService {
       };
     }
     const cred = await this.credenciales.obtener(tenantId);
+    await this.padron.registrarConsulta(tenantId);
     try {
       const datos = await this.arca.consultarPadron(cred, cuit);
       if (!datos) throw new NotFoundException('ARCA no tiene datos para ese CUIT.');

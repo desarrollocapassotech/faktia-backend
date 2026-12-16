@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import type { PrismaService } from '../../shared/prisma/prisma.service';
 import { PadronService } from './padron.service';
 
 const getTaxpayerDetails = jest.fn();
@@ -10,8 +11,12 @@ jest.mock('@afipsdk/afip.js', () => ({
 const CUIT = '30546689979';
 const ENV = { PADRON_AFIP_SDK_API_KEY: 'k', PADRON_CUIT: '20111111112', PADRON_CERT: 'c', PADRON_KEY: 'k' };
 
-function servicio(env: Record<string, string> = ENV) {
-  return new PadronService(new ConfigService(env));
+/** Filas que toca la suma del consumo: 0 = se llegó al límite (la cuenta real se prueba en padron.int.spec.ts). */
+const sumar = jest.fn();
+
+function servicio(env: Record<string, string> = ENV, filas = 1) {
+  sumar.mockReset().mockResolvedValue(filas);
+  return new PadronService(new ConfigService(env), { $executeRaw: sumar } as unknown as PrismaService);
 }
 
 const constancia = {
@@ -74,20 +79,17 @@ describe('PadronService', () => {
     expect(getTaxpayerDetails).not.toHaveBeenCalled();
   });
 
-  it('corta en 100 consultas reales por tenant por día (429)', async () => {
-    getTaxpayerDetails.mockResolvedValue(null);
+  it('al llegar al límite mensual corta con 429 sin llamar a ARCA', async () => {
+    const s = servicio(ENV, 0);
+    await expect(s.consultar(CUIT, 't1')).rejects.toMatchObject({ status: 429 });
+    expect(getTaxpayerDetails).not.toHaveBeenCalled();
+  });
+
+  it('un CUIT en caché no gasta límite', async () => {
+    getTaxpayerDetails.mockResolvedValue(constancia);
     const s = servicio();
-    // CUITs distintos con dígito válido, para no pegarle a la caché.
-    const cuits: string[] = [];
-    for (let n = 10000000; cuits.length < 101; n++) {
-      const base = `20${n}`;
-      const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
-      const resto = 11 - (base.split('').reduce((a, d, i) => a + Number(d) * pesos[i], 0) % 11);
-      if (resto === 10) continue;
-      cuits.push(base + (resto === 11 ? 0 : resto));
-    }
-    for (const c of cuits.slice(0, 100)) await s.consultar(c, 't1');
-    await expect(s.consultar(cuits[100], 't1')).rejects.toMatchObject({ status: 429 });
-    await expect(s.consultar(cuits[100], 'otro-tenant')).resolves.toBeNull();
+    await s.consultar(CUIT, 't1');
+    await s.consultar(CUIT, 't1');
+    expect(sumar).toHaveBeenCalledTimes(1);
   });
 });

@@ -94,7 +94,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       .useValue(new ArcaFalso())
       // Sin el padrón de plataforma: con PADRON_* en el .env local consultaría el padrón real de ARCA.
       .overrideProvider(PadronService)
-      .useValue({ configurado: () => false })
+      .useValue({ configurado: () => false, registrarConsulta: async () => undefined })
       .compile();
     app = modulo.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');

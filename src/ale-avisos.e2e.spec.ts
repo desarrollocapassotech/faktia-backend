@@ -14,11 +14,11 @@ import { PrismaService } from './shared/prisma/prisma.service';
 import { cuitDePrueba } from './shared/testing/datos';
 
 const hayBase = Boolean(process.env.DATABASE_URL);
-const ymd = (dias: number) => {
-  const d = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()) + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() + dias);
-  return d.toISOString().slice(0, 10);
-};
+/** El último lunes (u hoy): los avisos dependen del día de la semana, así que las fechas se cuentan desde ahí. */
+const lunes = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()) + 'T00:00:00Z');
+lunes.setUTCDate(lunes.getUTCDate() - ((lunes.getUTCDay() + 6) % 7));
+const dia = (dias: number) => new Date(lunes.getTime() + dias * 86_400_000);
+const ymd = (dias: number) => dia(dias).toISOString().slice(0, 10);
 
 (hayBase ? describe : describe.skip)('Ale Herrería: avisos por email (e2e)', () => {
   jest.setTimeout(60_000);
@@ -74,10 +74,10 @@ const ymd = (dias: number) => {
     await prisma.$disconnect();
   });
 
-  it('manda a todos los usuarios lo vencido y lo que vence en 3 días, una sola vez por día', async () => {
+  it('el lunes manda a todos los usuarios lo vencido y lo que vence en 3 días, una sola vez por día', async () => {
     const t = await empresa(true);
     const avisos = app.get(AvisosService);
-    const r = await avisos.enviar(t.id);
+    const r = await avisos.enviar(t.id, undefined, lunes);
     expect(r).toMatchObject({ enviado: true, transporte: 'log' });
     const mail = email.enviados.at(-1)!;
     expect(mail.para.sort()).toEqual([`ale@${t.slug}.test`, `rocio@${t.slug}.test`]);
@@ -86,7 +86,33 @@ const ymd = (dias: number) => {
     expect(mail.texto).toContain('Según avance de obra: Estructura');
     // Lo que falta certificar y el hito a 30 días no entran.
     expect(mail.texto).not.toContain('Al terminar');
-    expect(await avisos.enviar(t.id)).toEqual({ enviado: false, motivo: 'ya-enviado' });
+    expect(await avisos.enviar(t.id, undefined, lunes)).toEqual({ enviado: false, motivo: 'ya-enviado' });
+  });
+
+  it('los demás días avisa solo lo que está por vencer, hasta el día del vencimiento; lo vencido espera al lunes', async () => {
+    const t = await empresa(true);
+    const avisos = app.get(AvisosService);
+    // Martes y miércoles (el día que vence): solo lo próximo.
+    for (const d of [1, 2]) {
+      expect(await avisos.enviar(t.id, undefined, dia(d))).toMatchObject({ enviado: true });
+      expect(email.enviados.at(-1)!.asunto).toBe('Faktia · E2E Avisos: 1 por vencer');
+      expect(email.enviados.at(-1)!.texto).not.toContain('Anticipo');
+    }
+    // Jueves a domingo: todo vencido, no se manda nada.
+    for (const d of [3, 6]) expect(await avisos.enviar(t.id, undefined, dia(d))).toEqual({ enviado: false, motivo: 'sin-vencimientos' });
+    expect(await avisos.enviar(t.id, undefined, dia(7))).toMatchObject({ enviado: true });
+    expect(email.enviados.at(-1)!.asunto).toBe('Faktia · E2E Avisos: 2 vencidos');
+    // La vista previa muestra todo y dice si lo vencido sale hoy.
+    expect(await avisos.vistaPrevia(t.id, dia(1))).toMatchObject({ avisaVencidosHoy: false, vencidos: [{ concepto: 'Anticipo' }] });
+  });
+
+  it('si la empresa eligió los correos, va solo a esos', async () => {
+    const t = await empresa(true);
+    const avisos = app.get(AvisosService);
+    expect((await avisos.historial(t.id)).destinatarios.sort()).toEqual([`ale@${t.slug}.test`, `rocio@${t.slug}.test`]);
+    await app.get(TenantsService).actualizarPreferencias(t.id, { emailsAvisos: ['contadora@estudio.test', 'contadora@estudio.test'] });
+    expect(await avisos.enviar(t.id, undefined, lunes)).toMatchObject({ enviado: true, destinatarios: ['contadora@estudio.test'] });
+    expect(email.enviados.at(-1)!.para).toEqual(['contadora@estudio.test']);
   });
 
   it('el job solo recorre las empresas con avisos activos', async () => {
