@@ -6,6 +6,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { HealthController } from './health.controller';
 import { AdminModule } from './modules/admin';
 import { ApiPublicaModule } from './modules/api-publica';
+import { AsistenteModule } from './modules/asistente';
 import { AvisosModule } from './modules/avisos';
 import { AuthModule } from './modules/auth';
 import { ClientesModule } from './modules/clientes';
@@ -42,6 +43,7 @@ import { PrismaModule } from './shared/prisma/prisma.module';
     AvisosModule,
     PresupuestosModule,
     MaterialesModule,
+    AsistenteModule,
     AdminModule,
   ],
   controllers: [HealthController],

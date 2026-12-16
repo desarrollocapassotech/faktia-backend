@@ -241,6 +241,11 @@ export class ProyectosService {
     }));
   }
 
+  /** Nombres de todos los proyectos de la empresa (el asistente los tapa antes de consultar a la IA). */
+  async nombres(tenantId: string): Promise<string[]> {
+    return (await this.prisma.proyecto.findMany({ where: { tenantId }, select: { nombre: true } })).map((p) => p.nombre);
+  }
+
   private vistaProyecto(p: Proyecto) {
     return {
       id: p.id,

@@ -9,6 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import { randomUUID } from 'crypto';
 import type { AddressInfo } from 'net';
 import { AppModule } from './app.module';
+import { GeminiClient } from './modules/asistente/gemini.client';
 import { hashPassword } from './modules/auth/password';
 import { sha256Hex } from './modules/auth/claves';
 import { PadronEmisorService } from './modules/tenants/padron-emisor.service';
@@ -354,6 +355,37 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       if (idsA.some((id) => v1.body.includes(id))) filtrados.push(ruta);
     }
     expect(filtrados).toEqual([]);
+  });
+
+  it('el asistente solo contesta con datos de la propia empresa y no manda nombres a la IA', async () => {
+    const gemini = app.get(GeminiClient);
+    jest.spyOn(gemini, 'disponible').mockReturnValue(true);
+    const consultar = jest.spyOn(gemini, 'consultar');
+    const llamadas: Array<[string, Record<string, unknown>]> = [
+      ['deudas_de_clientes', { cliente: 'Cliente A' }],
+      ['deudas_de_clientes', {}],
+      ['deudas_de_clientes', { solo_vencido: true }],
+      ['deudas_a_proveedores', { proveedor: 'Proveedor A' }],
+      ['deudas_a_proveedores', {}],
+      ['buscar_obras', {}],
+      ['registrar_entrega', { cliente: 'Cliente A', importe: 100 }],
+      ['buscar_presupuestos', {}],
+      ['buscar_materiales', { material: 'Perfil A' }],
+      ['buscar_cliente', { cliente: 'Cliente A' }],
+      ['abrir_pantalla', { pantalla: 'clientes' }],
+    ];
+    const idsA = Object.values(a);
+    for (const [nombre, argumentos] of llamadas) {
+      consultar.mockResolvedValueOnce({ texto: '', llamada: { nombre, argumentos } });
+      const r = await http('POST', '/asistente/preguntar', { token: tokenB, body: { pregunta: 'hola' } });
+      // Pasadas las 10 por minuto corta el límite de pedidos.
+      if (r.status === 429) continue;
+      expect([nombre, r.status]).toEqual([nombre, 200]);
+      expect([nombre, idsA.some((id) => r.body.includes(id))]).toEqual([nombre, false]);
+    }
+    expect((await http('POST', '/asistente/preguntar', { key: keyB, body: { pregunta: 'hola' } })).status).toBe(401);
+    expect(JSON.parse((await http('GET', '/asistente', { token: tokenB })).body)).toMatchObject({ disponible: true, restantes: expect.any(Number) });
+    jest.restoreAllMocks();
   });
 
   it('una empresa recién registrada por /auth/registro no ve ni toca nada de A', async () => {

@@ -9,6 +9,6 @@ import { MaterialesService } from './materiales.service';
   imports: [TenantsModule],
   controllers: [ProveedoresController, MaterialesController, ListadosController, CuentaProveedoresController],
   providers: [MaterialesService, CuentaProveedoresService],
-  exports: [MaterialesService],
+  exports: [MaterialesService, CuentaProveedoresService],
 })
 export class MaterialesModule {}

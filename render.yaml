@@ -27,6 +27,8 @@ services:
         sync: false
       - key: AFIP_SDK_API_KEY
         sync: false
+      - key: GEMINI_API_KEY # asistente del Inicio; sin esto no se muestra
+        sync: false
       - key: SMTP_HOST # avisos por email; sin esto solo se registran en el log
         sync: false
       - key: SMTP_PORT
