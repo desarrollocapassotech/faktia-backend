@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { ConsultasAsistenteService } from '../asistente';
 import { slugDeNombre, UsuariosService, type AdminContext } from '../auth';
 import { TenantsService } from '../tenants';
 import { MODULOS } from '../../shared/modulos/modulos';
 import { PrismaService } from '../../shared/prisma/prisma.service';
-import type { ActualizarEmpresaDto, ActualizarUsuarioDto, CrearEmpresaDto, CrearUsuarioDto, ListarEmpresasQuery } from './admin.dto';
+import type { ActualizarEmpresaDto, ActualizarUsuarioDto, CrearEmpresaDto, CrearUsuarioDto, ListarConsultasQuery, ListarEmpresasQuery } from './admin.dto';
 
 /** Orden estable de los módulos (el de la lista oficial), sin repetidos. */
 const ordenarModulos = (m: string[]) => MODULOS.filter((x) => m.includes(x));
@@ -20,7 +21,12 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly tenants: TenantsService,
     private readonly usuarios: UsuariosService,
+    private readonly consultas: ConsultasAsistenteService,
   ) {}
+
+  consultasAsistente(q: ListarConsultasQuery) {
+    return this.consultas.listar({ tenantId: q.empresa, antesDe: q.antesDe });
+  }
 
   private registrar(admin: AdminContext, tenantId: string | null, accion: string, detalle?: Prisma.InputJsonValue) {
     return this.prisma.accionAdmin.create({ data: { administradorId: admin.administradorId, tenantId, accion, detalle } });

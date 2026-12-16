@@ -1,4 +1,4 @@
-import { contexto, herramientasDe, pantallasDe, temaValido } from './herramientas';
+import { contexto, herramientasDe, pantallaNombrada, pantallasDe, temaValido } from './herramientas';
 import { coincide, mostrar, ocultar } from './nombres';
 import { leerInteraccion } from '../gemini.client';
 
@@ -81,5 +81,18 @@ describe('temas y contexto', () => {
     expect(t).toContain('Se le mostró: deudas de clientes');
     expect(t.endsWith('Pregunta de ahora: para qué sirve?')).toBe(true);
     expect(contexto([], [], [], 'hola')).toBe('hola');
+  });
+});
+
+describe('pantallaNombrada', () => {
+  const M = ['cuenta-corriente', 'proyectos', 'presupuestos', 'materiales'];
+  it('agrega el botón que la IA prometió', () => {
+    expect(pantallaNombrada('dame el boton de la config', 'Acá tenés el botón para entrar a la configuración de tu empresa.', M)).toBe('configuracion');
+    expect(pantallaNombrada('mandame un email de prueba', 'Eso lo hacés desde acá, en notificaciones.', M)).toBe('notificaciones');
+    expect(pantallaNombrada('llevame a los listados', 'Dale.', M)).toBe('listados_de_materiales');
+  });
+  it('no inventa botones si nadie los pidió', () => {
+    expect(pantallaNombrada('¿quién ganó el mundial?', 'No sé, solo ayudo con Faktia.', M)).toBeNull();
+    expect(pantallaNombrada('dame el botón de las notificaciones', 'Tomá.', ['proyectos'])).toBeNull();
   });
 });

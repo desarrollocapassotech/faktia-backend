@@ -1,8 +1,21 @@
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { MODULOS } from '../../shared/modulos/modulos';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export class ListarConsultasQuery {
+  /** Id de la empresa; sin él, de todas. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  empresa?: string;
+
+  /** Para seguir: la fecha de la última consulta que ya se vio. */
+  @IsOptional()
+  @IsISO8601()
+  antesDe?: string;
+}
 
 export class ListarEmpresasQuery {
   @IsOptional()

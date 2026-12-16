@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nes
 import { ApiExcludeController } from '@nestjs/swagger';
 import { CurrentAdmin, SoloAdministrador, type AdminContext } from '../auth';
 import { MODULOS } from '../../shared/modulos/modulos';
-import { ActualizarEmpresaDto, ActualizarUsuarioDto, CrearEmpresaDto, CrearUsuarioDto, ListarEmpresasQuery } from './admin.dto';
+import { ActualizarEmpresaDto, ActualizarUsuarioDto, CrearEmpresaDto, CrearUsuarioDto, ListarConsultasQuery, ListarEmpresasQuery } from './admin.dto';
 import { AdminService } from './admin.service';
 
 /** Panel de administración de Faktia (solo administradores de plataforma). */
@@ -16,6 +16,12 @@ export class AdminController {
   @Get('modulos')
   modulos() {
     return MODULOS;
+  }
+
+  /** Lo que preguntan las empresas al asistente. */
+  @Get('consultas-asistente')
+  consultas(@Query() q: ListarConsultasQuery) {
+    return this.admin.consultasAsistente(q);
   }
 
   @Get('empresas')

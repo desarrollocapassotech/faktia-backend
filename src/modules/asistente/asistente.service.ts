@@ -7,8 +7,9 @@ import { CuentaProveedoresService, MaterialesService } from '../materiales';
 import { PresupuestosService } from '../presupuestos';
 import { TenantsService } from '../tenants';
 import type { PreguntaDto } from './asistente.dto';
-import { contexto, herramientasDe, instrucciones, PANTALLAS, temaValido } from './domain/herramientas';
+import { contexto, herramientasDe, instrucciones, PANTALLAS, pantallaNombrada, temaValido } from './domain/herramientas';
 import { coincide, mostrar, ocultar } from './domain/nombres';
+import { ConsultasAsistenteService } from './consultas.service';
 import { GeminiClient } from './gemini.client';
 
 /** Consultas por día. Se cambian con ASISTENTE_LIMITE_DIARIO y ASISTENTE_LIMITE_DIARIO_TOTAL. */
@@ -49,6 +50,13 @@ const cadena = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const debeAlgo = (c: { saldos: Saldos }) => c.saldos.some((s) => Number(s.saldo) > 0);
 const mayorSaldo = (c: { saldos: Saldos }) => Math.max(...c.saldos.map((s) => Number(s.saldo)));
 
+/** La respuesta como se vio, en texto, para guardarla: el mensaje, las filas y los botones. */
+function comoTexto(r: RespuestaAsistente): string {
+  const filas = (r.filas ?? []).map((f) => `- ${[f.titulo, f.detalle, f.valor].filter(Boolean).join(' · ')}`);
+  const botones = (r.acciones ?? []).map((a) => `[${a.texto}]`);
+  return [r.texto, ...filas, botones.join(' ')].filter(Boolean).join('\n');
+}
+
 /**
  * Gemini solo interpreta la pregunta (con los nombres tapados) y elige qué consultar. Los datos los
  * busca y los redacta Faktia: no se le mandan a Google y los importes nunca los escribe la IA.
@@ -60,6 +68,7 @@ export class AsistenteService {
 
   constructor(
     private readonly gemini: GeminiClient,
+    private readonly consultas: ConsultasAsistenteService,
     private readonly config: ConfigService,
     private readonly clientes: ClientesService,
     private readonly cuentas: CuentaCorrienteService,
@@ -76,23 +85,25 @@ export class AsistenteService {
     return { disponible: this.gemini.disponible(), restantes: Math.max(0, Math.min(deEmpresa, deTodos)) };
   }
 
-  async preguntar({ tenantId }: AuthContext, dto: PreguntaDto): Promise<RespuestaAsistente & { restantes: number }> {
+  async preguntar({ tenantId, usuarioId }: AuthContext, dto: PreguntaDto): Promise<RespuestaAsistente & { restantes: number }> {
     const { disponible, restantes } = this.estado(tenantId);
     if (!disponible) throw new ServiceUnavailableException('El asistente no está configurado.');
     if (restantes === 0) throw new HttpException('Se terminaron las consultas de hoy. Mañana podés seguir preguntando.', HttpStatus.TOO_MANY_REQUESTS);
     const { dia } = this.consumo;
     this.sumar(tenantId, 1);
     try {
-      const respuesta = await this.responder(tenantId, dto);
+      const { herramienta, ...respuesta } = await this.responder(tenantId, dto);
+      this.consultas.guardar({ tenantId, usuarioId, pregunta: dto.pregunta, respuesta: comoTexto(respuesta), herramienta, tema: respuesta.tema });
       return { ...respuesta, restantes: this.estado(tenantId).restantes };
     } catch (e) {
       // Si no hubo respuesta, la consulta no se descuenta.
       if (dia === hoy()) this.sumar(tenantId, -1);
+      this.consultas.guardar({ tenantId, usuarioId, pregunta: dto.pregunta, respuesta: (e as Error).message, error: true });
       throw e;
     }
   }
 
-  private async responder(tenantId: string, dto: PreguntaDto): Promise<RespuestaAsistente> {
+  private async responder(tenantId: string, dto: PreguntaDto): Promise<RespuestaAsistente & { herramienta?: string }> {
     const [preferencias, nombres] = await Promise.all([this.tenants.obtenerPreferencias(tenantId), this.nombres(tenantId)]);
     const { modulos } = preferencias;
     const herramientas = herramientasDe(modulos);
@@ -113,10 +124,14 @@ export class AsistenteService {
       const respuesta = await this.ejecutar(tenantId, modulos, llamada.nombre, args);
       const tema = llamada.nombre === 'abrir_pantalla' ? cadena(args.pantalla) : llamada.nombre;
       const explico = llamada.nombre === 'abrir_pantalla' && cadena(args.explicacion) !== '';
-      return { ...respuesta, ...(temaValido(tema, modulos) ? { tema } : {}), ...(explico ? { escritaPorIa: true } : {}) };
+      return { ...respuesta, herramienta: llamada.nombre, ...(temaValido(tema, modulos) ? { tema } : {}), ...(explico ? { escritaPorIa: true } : {}) };
     }
     if (!r.texto) return { texto: 'No te entendí. Probá escribirlo de otra forma.' };
-    return { texto: mostrar(r.texto, marcas), escritaPorIa: true };
+    const texto = mostrar(r.texto, marcas);
+    const pantalla = pantallaNombrada(dto.pregunta, texto, modulos);
+    if (!pantalla) return { texto, escritaPorIa: true };
+    const p = PANTALLAS[pantalla];
+    return { texto, escritaPorIa: true, tema: pantalla, acciones: [{ texto: p.texto, ruta: p.ruta }] };
   }
 
   // ── Límites ──────────────────────────────────────────────────────────────

@@ -152,6 +152,41 @@ export function contexto(anteriores: string[], temas: string[], respuestas: stri
   return `Charla de recién, de lo más viejo a lo más nuevo, solo como contexto:\n${lineas.join('\n')}\n\nPregunta de ahora: ${pregunta}`;
 }
 
+/** Palabras con que se nombra cada pantalla, de la más puntual a la más general. */
+const PALABRAS: Array<[string, RegExp]> = [
+  ['notificaciones', /notificaci|correo de prueba|email de prueba|mail de prueba|vencimientos por correo/i],
+  ['configuracion', /configuraci|\bconfig\b|ajustes|logo/i],
+  ['biblioteca', /biblioteca/i],
+  ['nuevo_presupuesto', /(nuevo|hacer|armar) (un )?presupuesto/i],
+  ['presupuestos', /presupuesto/i],
+  ['nuevo_listado_de_materiales', /(nuevo|hacer|armar) (un )?listado/i],
+  ['listados_de_materiales', /listado/i],
+  ['catalogo_de_materiales', /cat[aá]logo|materiales/i],
+  ['cuenta_de_proveedores', /(le |les )?deb[oé]s? a (los |mis )?proveedor|cuenta.*proveedor/i],
+  ['nuevo_proveedor', /(nuevo|cargar|agregar) (un )?proveedor/i],
+  ['proveedores', /proveedor/i],
+  ['cuenta_de_clientes', /cuenta corriente/i],
+  ['nuevo_cliente', /(nuevo|cargar|agregar) (un )?cliente/i],
+  ['clientes', /cliente/i],
+  ['nueva_obra', /(nueva|crear|cargar) (una )?(obra|trabajo|proyecto)/i],
+  ['obras', /\bobras?\b|\bproyectos?\b|trabajos/i],
+];
+
+/**
+ * Red de seguridad: si la IA contestó solo con texto pero promete un botón o la persona pidió ir a
+ * algún lado, la pantalla que se nombra (primero en la respuesta, después en la pregunta).
+ */
+export function pantallaNombrada(pregunta: string, respuesta: string, modulos: string[]): string | null {
+  const pide = /bot[oó]n|link|enlace|llev[aá]me|\bir a\b|abr[ií](me)?\b|ac[aá] ten[eé]s|desde ac[aá]|entrar a|and[aá] a/i;
+  if (!pide.test(pregunta) && !pide.test(respuesta)) return null;
+  const disponibles = pantallasDe(modulos);
+  for (const texto of [respuesta, pregunta]) {
+    const hallada = PALABRAS.find(([id, re]) => disponibles.includes(id) && re.test(texto));
+    if (hallada) return hallada[0];
+  }
+  return null;
+}
+
 /** Qué es cada parte, sacado de las guías, para explicarla cuando preguntan "para qué sirve". */
 function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: string): string[] {
   const e = etiqueta.toLowerCase();
@@ -178,7 +213,7 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
       ? '- Cuenta corriente, pestaña Proveedores: lo que les debés a tus proveedores. Se elige uno y se toca "Cargar compra" o "Registrar pago"; el pago se descuenta de la compra más vieja.'
       : '',
     '- Clientes: los datos de cada cliente (CUIT o DNI, correo, domicilio, días para pagar). Se cargan una vez y después se eligen de una lista. Con el CUIT, "Buscar en padrón" completa los datos solo.',
-    '- Configuración: el logo, los colores y el texto de tus PDF; Preferencias (cómo le decís a cada trabajo, cuántos días valen los presupuestos)' + (tiene('cuenta-corriente') ? '; Notificaciones (correos que avisan los vencimientos y a quién le llegan)' : '') + '.',
+    '- Configuración: el logo, los colores y el texto de tus PDF; Preferencias (cómo le decís a cada trabajo, cuántos días valen los presupuestos)' + (tiene('cuenta-corriente') ? '; Notificaciones (correos que avisan los vencimientos, a quién le llegan, y el botón "Mandarme una prueba" para recibir un correo de prueba)' : '') + '.',
   ];
 }
 
@@ -193,6 +228,7 @@ export function instrucciones(modulos: string[], etiqueta: string, etiquetaPlura
     'Si pregunta qué es algo, para qué sirve o cómo se hace, explicalo con tus palabras usando solo lo que sigue, y llamá a abrir_pantalla con esa explicación en "explicacion" para que tenga el botón a mano. Nunca contestes solo con el botón.',
     'Si la pregunta es corta o dice "eso", "un ejemplo", "para qué sirve", "y cómo", se refiere a lo último de lo que se habló: fijate en la charla de recién y seguí con ese tema, sin cambiar de tema ni repetir lo que ya dijiste.',
     'Si pide un ejemplo, inventá uno concreto y corto de cómo se usa eso en el día a día (por ejemplo, un listado de materiales para un portón: 8 caños de 40x40, 2 bisagras y una cerradura). Sin nombres de personas ni importes reales.',
+    'Si pide ir a algún lado, un botón, un link o "llevame", llamá siempre a abrir_pantalla. Nunca digas que le das un botón sin llamarla.',
     'Lo que tiene Faktia:',
     ...partes(tiene, etiqueta, etiquetaPlural),
     'Si no sabés o no tiene que ver con Faktia, decilo en una frase y contá en qué podés ayudar. No podés borrar, anular ni guardar nada.',

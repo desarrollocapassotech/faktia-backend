@@ -284,6 +284,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     ['POST', '/materiales', { nombre: 'x', unidad: 'x', proveedorId: a.proveedor }],
     // El panel de administración no acepta la sesión de una empresa.
     ['GET', '/admin/empresas'],
+    ['GET', '/admin/consultas-asistente'],
     ['GET', `/admin/empresas/${tenants[0]}`],
     ['PATCH', `/admin/empresas/${tenants[0]}`, { activo: false }],
     ['POST', `/admin/empresas/${tenants[0]}/usuarios`, { email: 'intruso@e2e.test' }],
