@@ -204,6 +204,9 @@ type Cuerpo = Record<string, unknown> & { message?: string };
     });
     expect((resumen.body.cheques as Cuerpo).enCartera).toEqual({ cantidad: 1, total: '30000.00' });
 
+    // Con pagos en la caja, el proveedor no se borra (se desactiva).
+    expect((await http('admin', 'DELETE', `/proveedores/${proveedorId}`)).status).toBe(400);
+
     expect((await http('admin', 'DELETE', `/caja/movimientos/${m.id}`)).status).toBe(200);
     expect(await prisma.cheque.count({ where: { id: m.chequeId! } })).toBe(0);
   });
