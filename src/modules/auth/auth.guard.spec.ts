@@ -2,7 +2,7 @@ import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@ne
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from './auth.guard';
 import type { AuthService } from './auth.service';
-import { ADMIN_KEY, API_KEY_SCOPES, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
+import { ADMIN_KEY, API_KEY_SCOPES, EMPLEADO_KEY, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
 import type { AdminAuthService } from './admin-auth.service';
 import type { FirebaseFederacionService } from './firebase-federacion.service';
 import type { IntegracionesService } from './integraciones.service';
@@ -16,7 +16,9 @@ function contexto(headers: Record<string, string>, request: Record<string, unkno
   } as unknown as ExecutionContext;
 }
 
-function reflector(meta: { publica?: boolean; scopes?: string[]; modulo?: string; admin?: boolean }) {
+type Meta = { publica?: boolean; scopes?: string[]; modulo?: string | string[]; admin?: boolean; empleado?: boolean };
+
+function reflector(meta: Meta) {
   return {
     getAllAndOverride: (key: string) =>
       key === IS_PUBLIC_KEY
@@ -24,18 +26,23 @@ function reflector(meta: { publica?: boolean; scopes?: string[]; modulo?: string
         : key === API_KEY_SCOPES
           ? meta.scopes
           : key === MODULO_KEY
-            ? meta.modulo
+            ? meta.modulo === undefined
+              ? undefined
+              : [meta.modulo].flat()
             : key === ADMIN_KEY
               ? meta.admin
-              : undefined,
+              : key === EMPLEADO_KEY
+                ? meta.empleado
+                : undefined,
   } as unknown as Reflector;
 }
 
 describe('AuthGuard', () => {
   const authService = {
     validarSesion: jest.fn(async (token: string) => {
+      if (token === 'empleado') return { tenantId: 't1', tipo: 'usuario', usuarioId: 'u2', scopes: [], modulos: ['caja'], perfil: 'EMPLEADO' };
       if (token !== 'ok') throw new UnauthorizedException();
-      return { tenantId: 't1', tipo: 'usuario', usuarioId: 'u1', scopes: [], modulos: ['recibos', 'proyectos'] };
+      return { tenantId: 't1', tipo: 'usuario', usuarioId: 'u1', scopes: [], modulos: ['recibos', 'proyectos'], perfil: 'ADMINISTRADOR' };
     }),
   } as unknown as AuthService;
   const integraciones = {
@@ -57,7 +64,7 @@ describe('AuthGuard', () => {
       return { administradorId: 'a1', email: 'admin@faktia.test' };
     }),
   } as unknown as AdminAuthService;
-  const guard = (meta: { publica?: boolean; scopes?: string[]; modulo?: string; admin?: boolean }) =>
+  const guard = (meta: Meta) =>
     new AuthGuard(reflector(meta), authService, integraciones, federacion, adminAuth);
 
   it('deja pasar rutas @Public() sin header', async () => {
@@ -94,10 +101,26 @@ describe('AuthGuard', () => {
     it('responde 403 si la empresa no lo tiene habilitado', async () => {
       await expect(guard({ modulo: 'importaciones' }).canActivate(contexto({ authorization: 'Bearer ok' }))).rejects.toThrow(ForbiddenException);
     });
+    it('con varios módulos, alcanza con tener uno', async () => {
+      await expect(guard({ modulo: ['materiales', 'proyectos'] }).canActivate(contexto({ authorization: 'Bearer ok' }))).resolves.toBe(true);
+      await expect(guard({ modulo: ['materiales', 'caja'] }).canActivate(contexto({ authorization: 'Bearer ok' }))).rejects.toThrow(ForbiddenException);
+    });
     it('también con API key (la API pública es el módulo integraciones)', async () => {
       await expect(
         guard({ scopes: ['acceso:emitir'], modulo: 'integraciones' }).canActivate(contexto({ 'x-api-key': 'fct_buena' })),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('perfil empleado', () => {
+    it('solo entra a las rutas marcadas con @AccesoEmpleado', async () => {
+      await expect(guard({ modulo: 'caja', empleado: true }).canActivate(contexto({ authorization: 'Bearer empleado' }))).resolves.toBe(true);
+      await expect(guard({ modulo: 'caja' }).canActivate(contexto({ authorization: 'Bearer empleado' }))).rejects.toThrow(ForbiddenException);
+      await expect(guard({}).canActivate(contexto({ authorization: 'Bearer empleado' }))).rejects.toThrow(ForbiddenException);
+    });
+    it('el administrador entra a todo, marcado o no', async () => {
+      await expect(guard({}).canActivate(contexto({ authorization: 'Bearer ok' }))).resolves.toBe(true);
+      await expect(guard({ empleado: true }).canActivate(contexto({ authorization: 'Bearer ok' }))).resolves.toBe(true);
     });
   });
 

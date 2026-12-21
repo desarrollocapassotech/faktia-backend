@@ -8,6 +8,7 @@ import { AdminModule } from './modules/admin';
 import { ApiPublicaModule } from './modules/api-publica';
 import { AsistenteModule } from './modules/asistente';
 import { AvisosModule } from './modules/avisos';
+import { CajaModule } from './modules/caja';
 import { AuthModule } from './modules/auth';
 import { ClientesModule } from './modules/clientes';
 import { ComprobantesModule } from './modules/comprobantes';
@@ -44,6 +45,7 @@ import { PrismaModule } from './shared/prisma/prisma.module';
     PresupuestosModule,
     MaterialesModule,
     AsistenteModule,
+    CajaModule,
     AdminModule,
   ],
   controllers: [HealthController],

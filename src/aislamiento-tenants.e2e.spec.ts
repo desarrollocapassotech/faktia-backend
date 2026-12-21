@@ -19,7 +19,9 @@ import { firmar } from './shared/crypto/cifrado';
 import { EMAIL_PORT, type Email, type EmailPort } from './shared/email/email';
 import { PrismaService } from './shared/prisma/prisma.service';
 import { cuitDePrueba } from './shared/testing/datos';
+import { MODULOS } from './shared/modulos/modulos';
 import { esCuitValido } from './shared/util/cuit';
+import { hoyYmd } from './modules/caja/domain/caja';
 
 const PASSWORD = 'clave-de-prueba-e2e-1';
 
@@ -53,6 +55,8 @@ const hayBase = Boolean(process.env.DATABASE_URL);
         condicionIva: 'RESPONSABLE_INSCRIPTO',
         domicilioFiscal: 'Calle 1',
         inicioActividades: new Date('2020-01-01'),
+        // Todos los módulos (también la caja, que no viene por defecto): un 403 por módulo no prueba nada.
+        modulosHabilitados: [...MODULOS],
       },
     });
     tenants.push(t.id);
@@ -162,6 +166,14 @@ const hayBase = Boolean(process.env.DATABASE_URL);
         data: { tenantId: t, titulo: 'Listado A', fecha: new Date('2026-09-29'), renglones: { create: [{ orden: 1, cantidad: '1', nombre: 'Perfil A', unidad: 'barras', materialId: a.material }] } },
       })
     ).id;
+    a.cheque = (
+      await prisma.cheque.create({ data: { tenantId: t, tipo: 'TERCERO', estado: 'EN_CARTERA', banco: 'Banco A', numero: '111', fechaPago: new Date('2026-12-31'), importe: '500' } })
+    ).id;
+    a.movimientoCaja = (
+      await prisma.movimientoCaja.create({
+        data: { tenantId: t, tipo: 'INGRESO', fecha: new Date(`${hoyYmd()}T00:00:00.000Z`), turno: 'MANANA', categoria: 'REPARTO', medio: 'CHEQUE', importe: '500', chequeId: a.cheque },
+      })
+    ).id;
     a.certificacion = (await prisma.certificacionHito.create({ data: { tenantId: t, hitoId: a.hito, fecha: new Date('2026-09-29'), descripcion: 'Avance', importe: '100' } })).id;
 
     // Empresa B: sesión de usuario y API key con todos los permisos.
@@ -193,6 +205,8 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       await prisma.listadoMateriales.deleteMany({ where: { tenantId: id } });
       await prisma.material.deleteMany({ where: { tenantId: id } });
       await prisma.movimientoProveedor.deleteMany({ where: { tenantId: id } });
+      await prisma.movimientoCaja.deleteMany({ where: { tenantId: id } });
+      await prisma.cheque.deleteMany({ where: { tenantId: id } });
       await prisma.proyecto.deleteMany({ where: { tenantId: id } });
       await prisma.tenant.delete({ where: { id } });
     }
@@ -285,6 +299,14 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     ['POST', '/listados-materiales', { titulo: 'x', fecha: '2026-09-29', precios: 'NINGUNO', proveedorId: a.proveedor, renglones: [] }],
     ['POST', '/listados-materiales', { titulo: 'x', fecha: '2026-09-29', precios: 'NINGUNO', proyectoId: a.proyecto, renglones: [] }],
     ['POST', '/materiales', { nombre: 'x', unidad: 'x', proveedorId: a.proveedor }],
+    // Caja: ni movimientos ni cheques de A; un movimiento o cheque de B no puede usar proveedores ni cheques de A.
+    ['PATCH', `/caja/movimientos/${a.movimientoCaja}`, { tipo: 'INGRESO', turno: 'TARDE', categoria: 'REPARTO', medio: 'CHEQUE', importe: '500' }],
+    ['DELETE', `/caja/movimientos/${a.movimientoCaja}`],
+    ['PATCH', `/caja/cheques/${a.cheque}`, { estado: 'DEPOSITADO' }],
+    ['DELETE', `/caja/cheques/${a.cheque}`],
+    ['POST', '/caja/movimientos', { tipo: 'EGRESO', turno: 'MANANA', categoria: 'PAGO_PROVEEDOR', medio: 'EFECTIVO', importe: '1', proveedorId: a.proveedor }],
+    ['POST', '/caja/movimientos', { tipo: 'EGRESO', turno: 'MANANA', categoria: 'GASTO', medio: 'CHEQUE', importe: '500', chequeId: a.cheque }],
+    ['POST', '/caja/cheques', { tipo: 'PROPIO', banco: 'x', numero: '1', fechaPago: '2026-12-31', importe: '1', proveedorId: a.proveedor }],
     // El panel de administración no acepta la sesión de una empresa.
     ['GET', '/admin/empresas'],
     ['GET', '/admin/consultas-asistente'],
@@ -345,7 +367,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
   });
 
   it('los listados de B no muestran nada de A', async () => {
-    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/comprobantes?fiscales=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales'];
+    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/comprobantes?fiscales=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales', '/caja/dia', '/caja/proveedores', '/caja/cheques', `/caja/movimientos?desde=2026-01-01&hasta=${hoyYmd()}`, `/caja/resumen?desde=2026-01-01&hasta=${hoyYmd()}`];
     const idsA = Object.values(a);
     const filtrados: string[] = [];
     for (const ruta of rutas) {
@@ -497,6 +519,8 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     expect((await prisma.listadoMateriales.findUniqueOrThrow({ where: { id: a.listado } })).titulo).toBe('Listado A');
     expect((await prisma.material.findUniqueOrThrow({ where: { id: a.material } })).nombre).toBe('Perfil A');
     expect((await prisma.proveedor.findUniqueOrThrow({ where: { id: a.proveedor } })).nombre).toBe('Proveedor A');
+    expect(await prisma.cheque.findUniqueOrThrow({ where: { id: a.cheque } })).toMatchObject({ estado: 'EN_CARTERA', proveedorId: null });
+    expect(await prisma.movimientoCaja.findUniqueOrThrow({ where: { id: a.movimientoCaja } })).toMatchObject({ turno: 'MANANA', chequeId: a.cheque });
     expect((await prisma.observacionCatalogo.findUniqueOrThrow({ where: { id: a.observacion } })).texto).toBe('Materiales incluidos.');
     expect(certificacion.importe.toString()).toBe('100');
     expect((await prisma.recibo.findUniqueOrThrow({ where: { id: a.recibo } })).anuladoEn).toBeNull();

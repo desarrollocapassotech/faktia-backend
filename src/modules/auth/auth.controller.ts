@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { AuthContext } from './auth-context';
 import { AuthService } from './auth.service';
-import { CurrentAuth, Public } from './decorators';
+import { AccesoEmpleado, CurrentAuth, Public } from './decorators';
 import { LoginDto } from './dto/login.dto';
 import { ActualizarPerfilDto, CambiarPasswordDto } from './dto/perfil.dto';
 import { OlvidePasswordDto, RestablecerPasswordDto } from './dto/recuperar.dto';
@@ -54,17 +54,20 @@ export class AuthController {
     return this.authService.registrar(dto);
   }
 
+  @AccesoEmpleado()
   @Get('me')
   me(@CurrentAuth() auth: AuthContext) {
     return this.authService.perfil(auth);
   }
 
+  @AccesoEmpleado()
   @Patch('me')
   actualizarPerfil(@CurrentAuth() auth: AuthContext, @Body() dto: ActualizarPerfilDto) {
     return this.authService.actualizarPerfil(auth, dto);
   }
 
   /** Devuelve una sesión nueva: cambiar la contraseña cierra todas las anteriores. */
+  @AccesoEmpleado()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('password')

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import type { PerfilUsuario } from './auth-context';
 import { hashPassword, normalizarEmail } from './password';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,18 +20,20 @@ export interface UsuarioAdmin {
   email: string;
   nombre: string | null;
   activo: boolean;
+  perfil: PerfilUsuario;
   tienePassword: boolean;
   creadoPor: string;
   ultimoAcceso: Date | null;
   createdAt: Date;
 }
 
-const SELECT_ADMIN = { id: true, email: true, nombre: true, activo: true, passwordHash: true, creadoPor: true, ultimoAcceso: true, createdAt: true } as const;
+const SELECT_ADMIN = { id: true, email: true, nombre: true, activo: true, perfil: true, passwordHash: true, creadoPor: true, ultimoAcceso: true, createdAt: true } as const;
 const vistaAdmin = (u: Prisma.UsuarioGetPayload<{ select: typeof SELECT_ADMIN }>): UsuarioAdmin => ({
   id: u.id,
   email: u.email,
   nombre: u.nombre,
   activo: u.activo,
+  perfil: u.perfil,
   tienePassword: u.passwordHash !== null,
   creadoPor: u.creadoPor,
   ultimoAcceso: u.ultimoAcceso,
@@ -46,9 +49,9 @@ const vistaAdmin = (u: Prisma.UsuarioGetPayload<{ select: typeof SELECT_ADMIN }>
 export class UsuariosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Emails de los usuarios activos de la empresa (destinatarios de los avisos). */
+  /** Emails de los administradores activos de la empresa (destinatarios de los avisos; los empleados no). */
   async emailsActivos(tenantId: string): Promise<string[]> {
-    const filas = await this.prisma.usuario.findMany({ where: { tenantId, activo: true }, select: { email: true }, orderBy: { createdAt: 'asc' } });
+    const filas = await this.prisma.usuario.findMany({ where: { tenantId, activo: true, perfil: 'ADMINISTRADOR' }, select: { email: true }, orderBy: { createdAt: 'asc' } });
     return filas.map((f) => f.email);
   }
 
@@ -56,6 +59,14 @@ export class UsuariosService {
   async email(tenantId: string, usuarioId: string): Promise<string | null> {
     const u = await this.prisma.usuario.findUnique({ where: { tenantId_id: { tenantId, id: usuarioId } }, select: { email: true } });
     return u?.email ?? null;
+  }
+
+  /** Nombre visible (o email) de cada usuario de la empresa, para mostrar quién cargó algo. */
+  async nombres(tenantId: string, ids: string[]): Promise<Map<string, string>> {
+    const unicos = [...new Set(ids)];
+    if (!unicos.length) return new Map();
+    const filas = await this.prisma.usuario.findMany({ where: { tenantId, id: { in: unicos } }, select: { id: true, nombre: true, email: true } });
+    return new Map(filas.map((u) => [u.id, u.nombre?.trim() || u.email]));
   }
 
   // ── Panel de administración ──────────────────────────────────────────────
@@ -84,12 +95,12 @@ export class UsuariosService {
   }
 
   /** Alta de un usuario en una empresa existente, con una contraseña temporal que se muestra una vez. */
-  async crearEnEmpresa(tenantId: string, datos: { email: string; nombre?: string | null }): Promise<{ usuario: UsuarioAdmin; password: string }> {
+  async crearEnEmpresa(tenantId: string, datos: { email: string; nombre?: string | null; perfil?: PerfilUsuario }): Promise<{ usuario: UsuarioAdmin; password: string }> {
     const email = this.emailValido(datos.email);
     const password = passwordTemporal();
     try {
       const u = await this.prisma.usuario.create({
-        data: { tenantId, email, nombre: datos.nombre?.trim() || null, passwordHash: await hashPassword(password), creadoPor: 'admin' },
+        data: { tenantId, email, nombre: datos.nombre?.trim() || null, perfil: datos.perfil ?? 'ADMINISTRADOR', passwordHash: await hashPassword(password), creadoPor: 'admin' },
         select: SELECT_ADMIN,
       });
       return { usuario: vistaAdmin(u), password };
@@ -147,12 +158,13 @@ export class UsuariosService {
   }
 
   /** Activar o desactivar (desactivar cierra sus sesiones) y cambiar el nombre. */
-  async actualizarEnEmpresa(tenantId: string, usuarioId: string, datos: { activo?: boolean; nombre?: string | null }): Promise<UsuarioAdmin> {
+  async actualizarEnEmpresa(tenantId: string, usuarioId: string, datos: { activo?: boolean; nombre?: string | null; perfil?: PerfilUsuario }): Promise<UsuarioAdmin> {
     await this.buscar(tenantId, usuarioId);
     const u = await this.prisma.usuario.update({
       where: { tenantId_id: { tenantId, id: usuarioId } },
       data: {
         activo: datos.activo,
+        perfil: datos.perfil,
         nombre: datos.nombre === undefined ? undefined : datos.nombre?.trim() || null,
         ...(datos.activo === false ? { tokenVersion: { increment: 1 } } : {}),
       },

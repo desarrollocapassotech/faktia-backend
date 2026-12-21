@@ -163,14 +163,14 @@ export class AuthService {
 
     const usuario = await this.prisma.usuario.findUnique({
       where: { tenantId_id: { tenantId: payload.tid, id: payload.sub } },
-      select: { id: true, activo: true, tokenVersion: true, tenant: { select: { activo: true, modulosHabilitados: true } } },
+      select: { id: true, activo: true, tokenVersion: true, perfil: true, tenant: { select: { activo: true, modulosHabilitados: true } } },
     });
 
     if (!usuario || !usuario.activo || !usuario.tenant.activo || usuario.tokenVersion !== payload.tv) {
       throw new UnauthorizedException('La sesión expiró o no es válida.');
     }
 
-    return { tenantId: payload.tid, tipo: 'usuario', usuarioId: usuario.id, scopes: [], modulos: usuario.tenant.modulosHabilitados };
+    return { tenantId: payload.tid, tipo: 'usuario', usuarioId: usuario.id, scopes: [], modulos: usuario.tenant.modulosHabilitados, perfil: usuario.perfil };
   }
 
   /** Cambia el nombre visible del usuario de la sesión. */
@@ -222,6 +222,7 @@ export class AuthService {
         email: true,
         nombre: true,
         passwordHash: true,
+        perfil: true,
         tenant: {
           select: {
             id: true,
@@ -242,7 +243,8 @@ export class AuthService {
     const t = usuario.tenant;
     return {
       // tienePassword: false en los usuarios que creó una integración (entran por token de acceso).
-      usuario: { id: usuario.id, email: usuario.email, nombre: usuario.nombre, tienePassword: usuario.passwordHash !== null },
+      // perfil EMPLEADO: el frontend le muestra solo la caja del día.
+      usuario: { id: usuario.id, email: usuario.email, nombre: usuario.nombre, tienePassword: usuario.passwordHash !== null, perfil: usuario.perfil },
       tenant: {
         id: t.id,
         slug: t.slug,

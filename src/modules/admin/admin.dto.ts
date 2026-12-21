@@ -116,6 +116,11 @@ export class CrearUsuarioDto {
   @IsString()
   @MaxLength(120)
   nombre?: string;
+
+  /** ADMINISTRADOR (por defecto) ve todo; EMPLEADO solo la caja del día. */
+  @IsOptional()
+  @IsIn(['ADMINISTRADOR', 'EMPLEADO'], { message: 'El perfil tiene que ser Administrador o Empleado.' })
+  perfil?: 'ADMINISTRADOR' | 'EMPLEADO';
 }
 
 export class ActualizarUsuarioDto {
@@ -129,4 +134,9 @@ export class ActualizarUsuarioDto {
   @IsString()
   @MaxLength(120)
   nombre?: string | null;
+
+  /** ADMINISTRADOR ve todo; EMPLEADO solo la caja del día. */
+  @IsOptional()
+  @IsIn(['ADMINISTRADOR', 'EMPLEADO'], { message: 'El perfil tiene que ser Administrador o Empleado.' })
+  perfil?: 'ADMINISTRADOR' | 'EMPLEADO';
 }

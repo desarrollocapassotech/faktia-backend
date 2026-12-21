@@ -4,9 +4,11 @@ import type { Request } from 'express';
 import type { AdminContext, AuthContext } from './auth-context';
 import { AuthService } from './auth.service';
 import type { Scope } from './claves';
-import { ADMIN_KEY, API_KEY_SCOPES, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
+import { ADMIN_KEY, API_KEY_SCOPES, EMPLEADO_KEY, IS_PUBLIC_KEY, MODULO_KEY } from './decorators';
 import { AdminAuthService } from './admin-auth.service';
 import { MODULO_DESHABILITADO, type ModuloFaktia } from '../../shared/modulos/modulos';
+
+export const SOLO_ADMINISTRADOR = 'Tu usuario no tiene permiso para entrar acá. Pedíselo a quien administra la cuenta.';
 import { FirebaseFederacionService } from './firebase-federacion.service';
 import { IntegracionesService } from './integraciones.service';
 
@@ -71,13 +73,20 @@ export class AuthGuard implements CanActivate {
 
     request.auth = await this.authService.validarSesion(header.slice('Bearer '.length).trim());
     this.exigirModulo(request.auth, targets);
+    this.exigirPerfil(request.auth, targets);
     return true;
   }
 
   /** Rutas de un módulo que la empresa no tiene habilitado: 403 (el frontend ya no las muestra). */
   private exigirModulo(auth: AuthContext, targets: Parameters<Reflector['getAllAndOverride']>[1]) {
-    const modulo = this.reflector.getAllAndOverride<ModuloFaktia | undefined>(MODULO_KEY, targets);
-    if (modulo && !(auth.modulos ?? []).includes(modulo)) throw new ForbiddenException(MODULO_DESHABILITADO);
+    const modulos = this.reflector.getAllAndOverride<ModuloFaktia[] | undefined>(MODULO_KEY, targets);
+    if (modulos?.length && !modulos.some((m) => (auth.modulos ?? []).includes(m))) throw new ForbiddenException(MODULO_DESHABILITADO);
+  }
+
+  /** El empleado solo entra a lo marcado con @AccesoEmpleado(): todo lo demás le da 403. */
+  private exigirPerfil(auth: AuthContext, targets: Parameters<Reflector['getAllAndOverride']>[1]) {
+    if (auth.perfil !== 'EMPLEADO') return;
+    if (this.reflector.getAllAndOverride<boolean>(EMPLEADO_KEY, targets) !== true) throw new ForbiddenException(SOLO_ADMINISTRADOR);
   }
 
   private exigirScopes(auth: AuthContext, scopes: Scope[]) {

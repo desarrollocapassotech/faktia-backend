@@ -4,7 +4,8 @@ import { CurrentAuth, Modulo, type AuthContext } from '../auth';
 import { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
 import { MaterialesService } from './materiales.service';
 
-@Modulo('materiales')
+// Los proveedores los usan materiales y la caja (pagos a proveedores).
+@Modulo('materiales', 'caja')
 @Controller('proveedores')
 export class ProveedoresController {
   constructor(private readonly materiales: MaterialesService) {}

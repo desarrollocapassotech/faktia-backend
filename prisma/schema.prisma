@@ -185,8 +185,15 @@ model Tenant {
   consumosPadron        ConsumoPadron[]
   movimientosProveedor  MovimientoProveedor[]
   consultasAsistente    ConsultaAsistente[]
+  movimientosCaja       MovimientoCaja[]
+  cheques               Cheque[]
 
   @@map("tenants")
+}
+
+enum PerfilUsuario {
+  ADMINISTRADOR // ve y configura todo
+  EMPLEADO // mostrador: solo carga la caja del día
 }
 
 /// Lo que preguntan las empresas al asistente y qué se les contestó. Solo lo ve el panel de Faktia.
@@ -276,18 +283,20 @@ model PlantillaPdf {
 // ─────────────────────────────── Auth ───────────────────────────────
 
 model Usuario {
-  id           String    @id @default(cuid())
+  id           String        @id @default(cuid())
   tenantId     String
-  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   email        String // normalizado a minúsculas
   nombre       String?
   passwordHash String? // null = solo entra por token de acceso de integración (Fase 4)
-  activo       Boolean   @default(true)
-  tokenVersion Int       @default(0) // incrementar invalida todas sus sesiones JWT
-  creadoPor    String    @default("script") // script | registro | integracion:<id>
+  activo       Boolean       @default(true)
+  tokenVersion Int           @default(0) // incrementar invalida todas sus sesiones JWT
+  creadoPor    String        @default("script") // script | registro | integracion:<id>
+  // EMPLEADO: solo entra a las rutas marcadas con @AccesoEmpleado (hoy, la caja del día).
+  perfil       PerfilUsuario @default(ADMINISTRADOR)
   ultimoAcceso DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   tokensAcceso TokenAcceso[]
 
@@ -1089,9 +1098,11 @@ model Proveedor {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  materiales  Material[]
-  listados    ListadoMateriales[]
-  movimientos MovimientoProveedor[]
+  materiales      Material[]
+  listados        ListadoMateriales[]
+  movimientos     MovimientoProveedor[]
+  movimientosCaja MovimientoCaja[]
+  cheques         Cheque[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, nombre])
@@ -1208,6 +1219,103 @@ model RenglonListado {
 
   @@index([tenantId, listadoId])
   @@map("renglones_listado")
+}
+
+// ─────────────────────────────── Caja (ingresos y egresos por turno) ───────────────────────────────
+
+enum TurnoCaja {
+  MANANA
+  TARDE
+}
+
+enum TipoMovimientoCaja {
+  INGRESO
+  EGRESO
+}
+
+/// Ingresos: MOSTRADOR, TRANSFERENCIA, REPARTO. Egresos: GASTO (operativo), PAGO_PROVEEDOR.
+enum CategoriaCaja {
+  MOSTRADOR
+  TRANSFERENCIA
+  REPARTO
+  GASTO
+  PAGO_PROVEEDOR
+}
+
+enum MedioPagoCaja {
+  EFECTIVO
+  TRANSFERENCIA
+  CHEQUE
+  OTRO
+}
+
+/// Un renglón de la caja: lo que entró o salió en un turno. Importe siempre positivo; el tipo da el signo.
+/// Con cheque: el ingreso lo deja en cartera; el egreso entrega uno propio o uno de terceros de la cartera.
+model MovimientoCaja {
+  id            String             @id @default(cuid())
+  tenantId      String
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tipo          TipoMovimientoCaja
+  fecha         DateTime           @db.Date
+  turno         TurnoCaja
+  categoria     CategoriaCaja
+  medio         MedioPagoCaja
+  importe       Decimal            @db.Decimal(15, 2)
+  concepto      String? // detalle libre (en repartos, a quién)
+  proveedorId   String? // solo pagos a proveedores
+  proveedor     Proveedor?         @relation(fields: [tenantId, proveedorId], references: [tenantId, id], onDelete: Restrict)
+  chequeId      String?
+  cheque        Cheque?            @relation(fields: [tenantId, chequeId], references: [tenantId, id], onDelete: Restrict)
+  observaciones String?
+  creadoPorId   String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, fecha])
+  @@index([tenantId, chequeId])
+  @@map("movimientos_caja")
+}
+
+enum TipoCheque {
+  PROPIO // lo libra la empresa
+  TERCERO // lo recibió de un cliente
+}
+
+enum EstadoCheque {
+  EN_CARTERA // de terceros, sin usar
+  ENTREGADO // dado a un proveedor (propio emitido o de terceros endosado)
+  DEPOSITADO
+  RECHAZADO
+  ANULADO
+}
+
+/// Cheques y valores de la caja.
+model Cheque {
+  id            String       @id @default(cuid())
+  tenantId      String
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tipo          TipoCheque
+  estado        EstadoCheque
+  banco         String
+  numero        String
+  librador      String? // quién lo firmó (de terceros)
+  cuitLibrador  String?
+  fechaEmision  DateTime?    @db.Date
+  fechaPago     DateTime     @db.Date // cuándo se puede cobrar (diferido)
+  importe       Decimal      @db.Decimal(15, 2)
+  proveedorId   String? // a quién se entregó
+  proveedor     Proveedor?   @relation(fields: [tenantId, proveedorId], references: [tenantId, id], onDelete: Restrict)
+  observaciones String?
+  creadoPorId   String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  movimientos MovimientoCaja[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, estado, fechaPago])
+  @@map("cheques")
 }
 
 // ─────────────────────────────── Administración de Faktia ───────────────────────────────

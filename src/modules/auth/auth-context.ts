@@ -13,7 +13,14 @@ export interface AuthContext {
   scopes: string[];
   /** Módulos habilitados de la empresa (shared/modulos). Las rutas con @Modulo(...) los exigen. */
   modulos?: string[];
+  /**
+   * Solo sesiones de usuario. EMPLEADO entra únicamente a las rutas marcadas con @AccesoEmpleado();
+   * sin perfil (integraciones) se trata como administrador.
+   */
+  perfil?: PerfilUsuario;
 }
+
+export type PerfilUsuario = 'ADMINISTRADOR' | 'EMPLEADO';
 
 /** Payload del JWT de sesión. Claves cortas a propósito. */
 export interface SesionJwtPayload {

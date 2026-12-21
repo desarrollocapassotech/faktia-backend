@@ -7,6 +7,7 @@ export const IS_PUBLIC_KEY = 'auth:isPublic';
 export const API_KEY_SCOPES = 'auth:apiKeyScopes';
 export const MODULO_KEY = 'auth:modulo';
 export const ADMIN_KEY = 'auth:soloAdministrador';
+export const EMPLEADO_KEY = 'auth:accesoEmpleado';
 
 /** Marca una ruta como accesible sin sesión (el guard global la deja pasar). */
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
@@ -18,10 +19,16 @@ export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 export const ApiKey = (...scopes: Scope[]) => SetMetadata(API_KEY_SCOPES, scopes);
 
 /**
- * El controller (o la ruta) pertenece a un módulo que se habilita por empresa: si la empresa no lo
- * tiene, el guard responde 403 aunque la sesión o la API key sean válidas.
+ * El controller (o la ruta) pertenece a un módulo que se habilita por empresa: si la empresa no tiene
+ * ninguno de los indicados, el guard responde 403 aunque la sesión o la API key sean válidas.
  */
-export const Modulo = (modulo: ModuloFaktia) => SetMetadata(MODULO_KEY, modulo);
+export const Modulo = (...modulos: [ModuloFaktia, ...ModuloFaktia[]]) => SetMetadata(MODULO_KEY, modulos);
+
+/**
+ * La ruta (o el controller) también la puede usar un usuario con perfil EMPLEADO. Sin esta marca, el
+ * guard le responde 403: el empleado solo ve lo que se le abre explícitamente.
+ */
+export const AccesoEmpleado = () => SetMetadata(EMPLEADO_KEY, true);
 
 /** Inyecta el AuthContext armado por el guard. */
 export const CurrentAuth = createParamDecorator(
