@@ -1,4 +1,4 @@
-import { filtroNumero, ordenListado, tiposDeClase } from './comprobantes.service';
+import { filtroEstado, filtroNumero, ordenListado, tiposDeClase } from './comprobantes.service';
 
 describe('listado de comprobantes', () => {
   it('la clase incluye las tres letras y nada más', () => {
@@ -30,5 +30,19 @@ describe('listado de comprobantes', () => {
 
   it('por cliente ordena por razón social', () => {
     expect(ordenListado('cliente', 'asc')[0]).toEqual({ cliente: { razonSocial: 'asc' } });
+  });
+
+  it('estado: filtra tal cual', () => {
+    expect(filtroEstado({ estado: 'BORRADOR' })).toEqual({ estado: 'BORRADOR' });
+    expect(filtroEstado({})).toEqual({});
+  });
+
+  it('fiscales: con CAE en producción, emitidos y anulados (la factura anulada sigue autorizada)', () => {
+    expect(filtroEstado({ fiscales: true })).toEqual({ estado: { in: ['EMITIDO', 'ANULADO'] }, ambiente: 'PRODUCCION', cae: { not: null } });
+    expect(filtroEstado({ fiscales: true, estado: 'ANULADO' })).toEqual({ estado: { in: ['ANULADO'] }, ambiente: 'PRODUCCION', cae: { not: null } });
+  });
+
+  it('fiscales con un estado que ARCA no autorizó no trae nada', () => {
+    expect(filtroEstado({ fiscales: true, estado: 'BORRADOR' })).toMatchObject({ estado: { in: [] } });
   });
 });

@@ -26,6 +26,7 @@ import {
   ListarComprobantesQuery,
 } from './dto/comprobantes.dto';
 import { EmisionService } from './emision.service';
+import { filaContable, libroContable } from './exportacion-contable';
 import { filaDeComprobante, filaDeRecibo, paginaUnificada } from './listado-unificado';
 
 @Controller('comprobantes')
@@ -43,7 +44,7 @@ export class ComprobantesController {
    */
   @Get()
   async listar(@CurrentAuth() auth: AuthContext, @Query() q: ListarComprobantesQuery) {
-    const conRecibos = q.incluirRecibos && (!q.clase || q.clase === 'RECIBO') && (!q.estado || q.estado === 'EMITIDO' || q.estado === 'ANULADO') && !q.periodo;
+    const conRecibos = q.incluirRecibos && !q.fiscales && (!q.clase || q.clase === 'RECIBO') && (!q.estado || q.estado === 'EMITIDO' || q.estado === 'ANULADO') && !q.periodo;
     if (!conRecibos) return this.comprobantes.listar(auth.tenantId, q);
 
     const porPagina = q.porPagina ?? 25;
@@ -78,6 +79,25 @@ export class ComprobantesController {
         porPagina,
       ),
     };
+  }
+
+  /**
+   * Excel para el contador: los comprobantes autorizados por ARCA en producción (emitidos y anulados)
+   * con los filtros del listado, con el CUIT emisor, el receptor, los importes y el CAE.
+   */
+  @Get('exportar')
+  async exportar(@CurrentAuth() auth: AuthContext, @Query() q: ListarComprobantesQuery, @Res() res: Response) {
+    const filas = (await this.comprobantes.paraExportar(auth.tenantId, q)).map(filaContable);
+    const desde = q.fechaDesde ?? filas[0]?.fecha;
+    const hasta = q.fechaHasta ?? filas[filas.length - 1]?.fecha;
+    const rango = desde && hasta ? `_${desde}_a_${hasta}` : '';
+    const filename = `comprobantes-arca${rango}.xlsx`;
+    const buffer = await libroContable(filas, `Comprobantes autorizados por ARCA${rango.replace(/_/g, ' ')}`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
   }
 
   @Post()

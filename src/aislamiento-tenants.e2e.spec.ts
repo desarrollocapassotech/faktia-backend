@@ -7,9 +7,11 @@
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { randomUUID } from 'crypto';
+import ExcelJS from 'exceljs';
 import type { AddressInfo } from 'net';
 import { AppModule } from './app.module';
 import { GeminiClient } from './modules/asistente/gemini.client';
+import { ComprobantesService } from './modules/comprobantes';
 import { hashPassword } from './modules/auth/password';
 import { sha256Hex } from './modules/auth/claves';
 import { PadronEmisorService } from './modules/tenants/padron-emisor.service';
@@ -343,7 +345,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
   });
 
   it('los listados de B no muestran nada de A', async () => {
-    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales'];
+    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/comprobantes?fiscales=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales'];
     const idsA = Object.values(a);
     const filtrados: string[] = [];
     for (const ruta of rutas) {
@@ -357,6 +359,37 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       if (idsA.some((id) => v1.body.includes(id))) filtrados.push(ruta);
     }
     expect(filtrados).toEqual([]);
+  });
+
+  it('el Excel para el contador de B no trae comprobantes de A', async () => {
+    const { tenantId } = await prisma.comprobante.findUniqueOrThrow({ where: { id: a.comprobante }, select: { tenantId: true } });
+    const pv = await prisma.puntoVenta.create({ data: { tenantId, numero: 8, ambiente: 'PRODUCCION' } });
+    await prisma.comprobante.create({
+      data: {
+        tenantId,
+        tipo: 'FACTURA_A',
+        estado: 'EMITIDO',
+        ambiente: 'PRODUCCION',
+        clienteId: a.cliente,
+        puntoVentaId: pv.id,
+        numero: 1,
+        cae: '70000000000001',
+        fechaEmision: new Date('2026-09-29'),
+        concepto: 'PRODUCTOS',
+        importeTotal: '100',
+        emisorSnapshot: { razonSocial: 'E2E a SA', cuitArca: '20111111112' },
+        receptorSnapshot: { razonSocial: 'Receptor exportado de A' },
+      },
+    });
+    // A sí lo ve: el filtro trae el comprobante autorizado.
+    expect((await app.get(ComprobantesService).paraExportar(tenantId, {})).map((c) => (c.receptorSnapshot as { razonSocial: string }).razonSocial)).toEqual(['Receptor exportado de A']);
+
+    const res = await fetch(`${base}/comprobantes/exportar`, { headers: { Authorization: `Bearer ${tokenB}` } });
+    expect(res.status).toBe(200);
+    const libro = new ExcelJS.Workbook();
+    await libro.xlsx.load(await res.arrayBuffer());
+    const valores = libro.getWorksheet('Comprobantes')!.getSheetValues().flat().map(String);
+    expect(valores.some((v) => v.includes('exportado de A') || v.includes('70000000000001'))).toBe(false);
   });
 
   it('el asistente solo contesta con datos de la propia empresa y no manda nombres a la IA', async () => {

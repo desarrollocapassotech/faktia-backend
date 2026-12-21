@@ -5,7 +5,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, TipoComprobante, type AmbienteArca, type ConceptoArca, type Moneda } from '@prisma/client';
+import { Prisma, TipoComprobante, type AmbienteArca, type ConceptoArca, type EstadoComprobante, type Moneda } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import type { AuthContext } from '../auth';
 import { ClientesService } from '../clientes';
@@ -14,6 +14,7 @@ import { TenantsService } from '../tenants';
 import { TIPOS_COMPROBANTE, tipoComprobante, type Letra } from './domain/codigos';
 import { deYmdArca, hoyArgentina } from './domain/fechas';
 import { sugerirLetra } from './domain/letra-sugerida';
+import { MAX_FILAS_EXPORTACION, SELECT_EXPORTACION, type ComprobanteExportable } from './exportacion-contable';
 import { calcularTotales, TotalesInvalidosError } from './domain/totales';
 import {
   ActualizarBorradorDto,
@@ -119,10 +120,20 @@ export function ordenListado(
 }
 
 /** Filtros del listado. La clase RECIBO no tiene tipos de comprobante: no trae ninguno. */
+/** Estados de un comprobante autorizado por ARCA: la anulación es de Faktia (la NC lo compensa), no de ARCA. */
+export const ESTADOS_FISCALES = ['EMITIDO', 'ANULADO'] as const satisfies readonly EstadoComprobante[];
+
+/** Con `fiscales`, solo los autorizados en producción; el estado, si viene, se cruza con eso. */
+export function filtroEstado(q: Pick<ListarComprobantesQuery, 'estado' | 'fiscales'>): Prisma.ComprobanteWhereInput {
+  if (!q.fiscales) return q.estado ? { estado: q.estado } : {};
+  const estados = q.estado ? ESTADOS_FISCALES.filter((e) => e === q.estado) : [...ESTADOS_FISCALES];
+  return { estado: { in: estados }, ambiente: 'PRODUCCION', cae: { not: null } };
+}
+
 function whereListado(tenantId: string, q: ListarComprobantesQuery): Prisma.ComprobanteWhereInput {
   return {
     tenantId,
-    ...(q.estado ? { estado: q.estado } : {}),
+    ...filtroEstado(q),
     ...(q.clienteId ? { clienteId: q.clienteId } : {}),
     ...(q.periodo ? filtroPeriodo(q.periodo) : {}),
     ...(q.numero ? filtroNumero(q.numero) : {}),
@@ -251,6 +262,25 @@ export class ComprobantesService {
       this.prisma.comprobante.findMany({ where, orderBy: ordenListado(q.ordenarPor, q.dir ?? 'asc'), take: limite, select: SELECT_LISTADO }),
     ]);
     return { total, items };
+  }
+
+  /**
+   * Comprobantes autorizados por ARCA en producción (emitidos y anulados) con los mismos filtros del
+   * listado, para el Excel del contador. Recibos no: no son comprobantes fiscales.
+   */
+  async paraExportar(tenantId: string, q: ListarComprobantesQuery): Promise<ComprobanteExportable[]> {
+    if (q.clase === 'RECIBO') return [];
+    const where = whereListado(tenantId, { ...q, fiscales: true });
+    const filas = await this.prisma.comprobante.findMany({
+      where,
+      orderBy: [{ fechaEmision: 'asc' }, { puntoVenta: { numero: 'asc' } }, { tipo: 'asc' }, { numero: 'asc' }],
+      take: MAX_FILAS_EXPORTACION + 1,
+      select: SELECT_EXPORTACION,
+    });
+    if (filas.length > MAX_FILAS_EXPORTACION) {
+      throw new BadRequestException(`Hay más de ${MAX_FILAS_EXPORTACION} comprobantes con esos filtros. Acotá las fechas y volvé a descargar.`);
+    }
+    return filas;
   }
 
   async obtener(tenantId: string, id: string) {

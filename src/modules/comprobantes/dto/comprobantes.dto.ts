@@ -238,6 +238,15 @@ export class ListarComprobantesQuery {
   @IsIn([...CLASES_COMPROBANTE, 'RECIBO'])
   clase?: ClaseComprobante | 'RECIBO';
 
+  /**
+   * Solo los válidos ante ARCA: con CAE en producción, emitidos o anulados (una factura anulada sigue
+   * autorizada; la compensa su nota de crédito). Saca borradores, rechazados, homologación y recibos.
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => value === true || value === 'true')
+  @IsBoolean()
+  fiscales?: boolean;
+
   /** El listado de la app suma los recibos guardados (la API pública no). */
   @IsOptional()
   @Transform(({ value }: { value: unknown }) => value === true || value === 'true')
