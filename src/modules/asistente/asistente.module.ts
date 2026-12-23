@@ -16,6 +16,6 @@ import { ModeloIaService } from './modelo-ia.service';
   imports: [CajaModule, ClientesModule, CuentaCorrienteModule, MaterialesModule, PresupuestosModule, TenantsModule],
   controllers: [AsistenteController],
   providers: [AsistenteService, ConsultasAsistenteService, GeminiClient, ClaudeClient, ModeloIaService],
-  exports: [ConsultasAsistenteService],
+  exports: [ConsultasAsistenteService, ModeloIaService],
 })
 export class AsistenteModule {}

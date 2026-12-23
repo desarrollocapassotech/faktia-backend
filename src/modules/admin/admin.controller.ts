@@ -18,6 +18,12 @@ export class AdminController {
     return MODULOS;
   }
 
+  /** Gasto del asistente en Claude este mes, contra el tope. */
+  @Get('consumo-asistente')
+  consumo() {
+    return this.admin.consumoAsistente();
+  }
+
   /** Lo que preguntan las empresas al asistente. */
   @Get('consultas-asistente')
   consultas(@Query() q: ListarConsultasQuery) {

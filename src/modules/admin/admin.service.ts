@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { ConsultasAsistenteService } from '../asistente';
+import { ConsultasAsistenteService, inicioDelMes, ModeloIaService } from '../asistente';
 import { slugDeNombre, UsuariosService, type AdminContext } from '../auth';
 import { TenantsService } from '../tenants';
 import { MODULOS } from '../../shared/modulos/modulos';
@@ -22,7 +22,14 @@ export class AdminService {
     private readonly tenants: TenantsService,
     private readonly usuarios: UsuariosService,
     private readonly consultas: ConsultasAsistenteService,
+    private readonly ia: ModeloIaService,
   ) {}
+
+  /** El mes del asistente: cuánto se gastó en Claude contra el tope y cómo se usó (por día, empresa y tema). */
+  async consumoAsistente() {
+    const [gasto, uso] = await Promise.all([this.ia.consumoDelMes(), this.consultas.uso(inicioDelMes())]);
+    return { gasto, uso };
+  }
 
   consultasAsistente(q: ListarConsultasQuery) {
     return this.consultas.listar({ tenantId: q.empresa, antesDe: q.antesDe });

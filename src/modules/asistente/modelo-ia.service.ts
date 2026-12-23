@@ -12,6 +12,23 @@ const TOPE_MENSUAL_USD = '5';
 /** Cuánto piensa Claude según la pregunta: lo simple sale rápido y barato. */
 const ESFUERZO: Record<Complejidad, Esfuerzo> = { simple: 'low', compleja: 'medium' };
 
+/** Lo que se lleva gastado en Claude este mes, para el panel de Faktia. Importes en dólares, como texto. */
+export interface ConsumoDelMes {
+  /** Hay clave de Anthropic: si no, contesta siempre Gemini. */
+  claudeConfigurado: boolean;
+  modelo: string;
+  tope: string;
+  gastado: string;
+  restante: string;
+  /** Llegó al tope: contesta Gemini hasta el mes que viene. */
+  enGratis: boolean;
+  consultas: { claude: number; gemini: number };
+  /** Cuántas consultas más entran antes del tope, con el costo promedio del mes (null si todavía no hubo). */
+  consultasRestantes: number | null;
+  /** Cuándo vuelve a contestar Claude si se llegó al tope: el 1° del mes que viene. */
+  reinicio: string;
+}
+
 /** Cómo se va a contestar una consulta. */
 export interface Eleccion {
   proveedor: 'claude' | 'gemini';
@@ -67,6 +84,29 @@ export class ModeloIaService {
     const gastado = await this.gastoDelMes();
     if (gastado === null || gastado.gte(this.tope())) return { proveedor: 'gemini', esfuerzo };
     return { proveedor: 'claude', esfuerzo, modelo: this.claude.modelo(c) };
+  }
+
+  async consumoDelMes(): Promise<ConsumoDelMes> {
+    const desde = inicioDelMes();
+    const [claude, gemini] = await Promise.all([
+      this.prisma.consultaAsistente.aggregate({ _sum: { costoUsd: true }, _count: true, where: { proveedor: 'claude', createdAt: { gte: desde } } }),
+      this.prisma.consultaAsistente.count({ where: { proveedor: 'gemini', createdAt: { gte: desde } } }),
+    ]);
+    const tope = this.tope();
+    const gastado = new Decimal(claude._sum.costoUsd?.toString() ?? '0');
+    const restante = Decimal.max(tope.minus(gastado), 0);
+    const promedio = claude._count > 0 ? gastado.div(claude._count) : null;
+    return {
+      claudeConfigurado: this.claude.disponible(),
+      modelo: this.claude.modelo(),
+      tope: tope.toFixed(2),
+      gastado: gastado.toFixed(4),
+      restante: restante.toFixed(4),
+      enGratis: gastado.gte(tope),
+      consultas: { claude: claude._count, gemini },
+      consultasRestantes: promedio && promedio.gt(0) ? restante.div(promedio).floor().toNumber() : null,
+      reinicio: inicioDelMes(new Date(desde.getTime() + 32 * 86_400_000)).toISOString(),
+    };
   }
 
   /** Lo gastado en Claude este mes (hora argentina). Si no se puede saber, `null`: no se arriesga y usa Gemini. */
