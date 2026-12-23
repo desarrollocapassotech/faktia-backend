@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { AccesoEmpleado, CurrentAuth, Modulo, type AuthContext } from '../auth';
 import { CajaService } from './caja.service';
-import { ActualizarChequeDto, CrearChequeDto, DiaCajaQuery, ListarChequesQuery, MovimientoCajaDto, RangoCajaQuery, ResumenCajaQuery } from './dto/caja.dto';
+import { ActualizarChequeDto, ClienteRapidoDto, ConfiguracionCajaDto, CrearChequeDto, DiaCajaQuery, ListarChequesQuery, MovimientoCajaDto, RangoCajaQuery, ResumenCajaQuery } from './dto/caja.dto';
 
 /**
  * Caja por turno. Lo marcado con @AccesoEmpleado lo usa también el mostrador (perfil EMPLEADO), que
@@ -23,6 +24,31 @@ export class CajaController {
   @Get('proveedores')
   proveedores(@CurrentAuth() auth: AuthContext) {
     return this.caja.proveedores(auth.tenantId);
+  }
+
+  /** Clientes para elegir a quién se le entregó un reparto. */
+  @AccesoEmpleado()
+  @Get('clientes')
+  clientes(@CurrentAuth() auth: AuthContext) {
+    return this.caja.clientesParaReparto(auth.tenantId);
+  }
+
+  /** Alta rápida de un cliente desde un reparto (también el mostrador): solo el nombre. */
+  @AccesoEmpleado()
+  @Post('clientes')
+  crearCliente(@CurrentAuth() auth: AuthContext, @Body() dto: ClienteRapidoDto) {
+    return this.caja.crearClienteRapido(auth.tenantId, dto);
+  }
+
+  /** Configuración de la caja (oficina): desde qué hora es turno tarde. */
+  @Get('configuracion')
+  configuracion(@CurrentAuth() auth: AuthContext) {
+    return this.caja.configuracion(auth.tenantId);
+  }
+
+  @Put('configuracion')
+  guardarConfiguracion(@CurrentAuth() auth: AuthContext, @Body() dto: ConfiguracionCajaDto) {
+    return this.caja.guardarConfiguracion(auth.tenantId, dto);
   }
 
   @AccesoEmpleado()
@@ -53,6 +79,25 @@ export class CajaController {
   @Get('resumen')
   resumen(@CurrentAuth() auth: AuthContext, @Query() q: ResumenCajaQuery) {
     return this.caja.resumen(auth.tenantId, q);
+  }
+
+  /** El resumen para descargar: Excel (con día por día y cada movimiento) o PDF. */
+  @Get('resumen/excel')
+  async resumenExcel(@CurrentAuth() auth: AuthContext, @Query() q: ResumenCajaQuery, @Res() res: Response) {
+    this.enviarArchivo(res, await this.caja.exportarResumen(auth.tenantId, q, 'excel'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  }
+
+  @Get('resumen/pdf')
+  async resumenPdf(@CurrentAuth() auth: AuthContext, @Query() q: ResumenCajaQuery, @Res() res: Response) {
+    this.enviarArchivo(res, await this.caja.exportarResumen(auth.tenantId, q, 'pdf'), 'application/pdf');
+  }
+
+  private enviarArchivo(res: Response, { archivo, nombre }: { archivo: Buffer; nombre: string }, tipo: string) {
+    res.setHeader('Content-Type', tipo);
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(archivo);
   }
 
   @Get('cheques')

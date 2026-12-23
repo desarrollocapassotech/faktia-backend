@@ -1,16 +1,19 @@
 import { HttpException, HttpStatus, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AuthContext } from '../auth';
+import { CajaService } from '../caja';
 import { ClientesService } from '../clientes';
 import { CuentaCorrienteService, ProyectosService } from '../cuenta-corriente';
 import { CuentaProveedoresService, MaterialesService } from '../materiales';
 import { PresupuestosService } from '../presupuestos';
 import { TenantsService } from '../tenants';
 import type { PreguntaDto } from './asistente.dto';
-import { contexto, herramientasDe, instrucciones, PANTALLAS, pantallaNombrada, temaValido } from './domain/herramientas';
+import { contexto, ENFOQUES_CAJA, herramientasDe, instrucciones, PANTALLAS, pantallaNombrada, PERIODOS_CAJA, temaValido } from './domain/herramientas';
 import { coincide, mostrar, ocultar } from './domain/nombres';
 import { ConsultasAsistenteService } from './consultas.service';
-import { GeminiClient } from './gemini.client';
+import { complejidad } from './domain/complejidad';
+import { ModeloIaService } from './modelo-ia.service';
+import type { Consumo } from './claude.client';
 
 /** Consultas por día. Se cambian con ASISTENTE_LIMITE_DIARIO y ASISTENTE_LIMITE_DIARIO_TOTAL. */
 const LIMITE_POR_EMPRESA = 30;
@@ -50,6 +53,26 @@ const cadena = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const debeAlgo = (c: { saldos: Saldos }) => c.saldos.some((s) => Number(s.saldo) > 0);
 const mayorSaldo = (c: { saldos: Saldos }) => Math.max(...c.saldos.map((s) => Number(s.saldo)));
 
+/** Desde y hasta de cada período de la caja, con la fecha de hoy en Argentina. La semana arranca el lunes. */
+function rangoCaja(periodo: (typeof PERIODOS_CAJA)[number]): { desde: string; hasta: string; texto: string } {
+  const h = hoy();
+  const d = new Date(`${h}T00:00:00.000Z`);
+  const ymd = (x: Date) => x.toISOString().slice(0, 10);
+  const menos = (dias: number) => ymd(new Date(d.getTime() - dias * 86_400_000));
+  switch (periodo) {
+    case 'hoy':
+      return { desde: h, hasta: h, texto: 'Hoy' };
+    case 'ayer':
+      return { desde: menos(1), hasta: menos(1), texto: 'Ayer' };
+    case 'esta_semana':
+      return { desde: menos((d.getUTCDay() + 6) % 7), hasta: h, texto: 'Esta semana' };
+    case 'mes_pasado':
+      return { desde: ymd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))), hasta: ymd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0))), texto: 'El mes pasado' };
+    default:
+      return { desde: `${h.slice(0, 7)}-01`, hasta: h, texto: 'Este mes' };
+  }
+}
+
 /** La respuesta como se vio, en texto, para guardarla: el mensaje, las filas y los botones. */
 function comoTexto(r: RespuestaAsistente): string {
   const filas = (r.filas ?? []).map((f) => `- ${[f.titulo, f.detalle, f.valor].filter(Boolean).join(' · ')}`);
@@ -58,8 +81,9 @@ function comoTexto(r: RespuestaAsistente): string {
 }
 
 /**
- * Gemini solo interpreta la pregunta (con los nombres tapados) y elige qué consultar. Los datos los
- * busca y los redacta Faktia: no se le mandan a Google y los importes nunca los escribe la IA.
+ * La IA (Claude o Gemini, lo decide `ModeloIaService`) solo interpreta la pregunta, con los nombres
+ * tapados, y elige qué consultar. Los datos los busca y los redacta Faktia: no se le mandan a la IA y
+ * los importes nunca los escribe ella.
  */
 @Injectable()
 export class AsistenteService {
@@ -67,7 +91,7 @@ export class AsistenteService {
   private consumo = { dia: '', total: 0, porEmpresa: new Map<string, number>() };
 
   constructor(
-    private readonly gemini: GeminiClient,
+    private readonly ia: ModeloIaService,
     private readonly consultas: ConsultasAsistenteService,
     private readonly config: ConfigService,
     private readonly clientes: ClientesService,
@@ -77,12 +101,13 @@ export class AsistenteService {
     private readonly materiales: MaterialesService,
     private readonly proveedores: CuentaProveedoresService,
     private readonly tenants: TenantsService,
+    private readonly caja: CajaService,
   ) {}
 
   estado(tenantId: string) {
     const deEmpresa = this.limite('ASISTENTE_LIMITE_DIARIO', LIMITE_POR_EMPRESA) - this.usadas(tenantId);
     const deTodos = this.limite('ASISTENTE_LIMITE_DIARIO_TOTAL', LIMITE_TOTAL) - this.consumo.total;
-    return { disponible: this.gemini.disponible(), restantes: Math.max(0, Math.min(deEmpresa, deTodos)) };
+    return { disponible: this.ia.disponible(), restantes: Math.max(0, Math.min(deEmpresa, deTodos)) };
   }
 
   async preguntar({ tenantId, usuarioId }: AuthContext, dto: PreguntaDto): Promise<RespuestaAsistente & { restantes: number }> {
@@ -92,8 +117,8 @@ export class AsistenteService {
     const { dia } = this.consumo;
     this.sumar(tenantId, 1);
     try {
-      const { herramienta, ...respuesta } = await this.responder(tenantId, dto);
-      this.consultas.guardar({ tenantId, usuarioId, pregunta: dto.pregunta, respuesta: comoTexto(respuesta), herramienta, tema: respuesta.tema });
+      const { herramienta, consumo, ...respuesta } = await this.responder(tenantId, dto);
+      this.consultas.guardar({ tenantId, usuarioId, pregunta: dto.pregunta, respuesta: comoTexto(respuesta), herramienta, tema: respuesta.tema, consumo });
       return { ...respuesta, restantes: this.estado(tenantId).restantes };
     } catch (e) {
       // Si no hubo respuesta, la consulta no se descuenta.
@@ -103,7 +128,7 @@ export class AsistenteService {
     }
   }
 
-  private async responder(tenantId: string, dto: PreguntaDto): Promise<RespuestaAsistente & { herramienta?: string }> {
+  private async responder(tenantId: string, dto: PreguntaDto): Promise<RespuestaAsistente & { herramienta?: string; consumo: Consumo }> {
     const [preferencias, nombres] = await Promise.all([this.tenants.obtenerPreferencias(tenantId), this.nombres(tenantId)]);
     const { modulos } = preferencias;
     const herramientas = herramientasDe(modulos);
@@ -113,25 +138,26 @@ export class AsistenteService {
     const pregunta = textos.pop()!;
     const dichas = textos.splice(anteriores.length);
     const temas = anteriores.map((_, i) => cadena(dto.temas?.[i])).map((t) => (temaValido(t, modulos) ? t : ''));
-    const r = await this.gemini.consultar({
+    const pedido = {
       instrucciones: instrucciones(modulos, preferencias.etiquetaProyecto, preferencias.etiquetaProyectoPlural),
       texto: contexto(textos, temas, dichas, pregunta),
       herramientas,
-    });
-    const { llamada } = r;
+    };
+    const r = await this.ia.consultar(tenantId, pedido, complejidad(dto.pregunta, anteriores.length > 0));
+    const { llamada, consumo } = r;
     if (llamada && herramientas.some((h) => h.name === llamada.nombre)) {
       const args = Object.fromEntries(Object.entries(llamada.argumentos).map(([k, v]) => [k, typeof v === 'string' ? mostrar(v, marcas) : v]));
       const respuesta = await this.ejecutar(tenantId, modulos, llamada.nombre, args);
       const tema = llamada.nombre === 'abrir_pantalla' ? cadena(args.pantalla) : llamada.nombre;
       const explico = llamada.nombre === 'abrir_pantalla' && cadena(args.explicacion) !== '';
-      return { ...respuesta, herramienta: llamada.nombre, ...(temaValido(tema, modulos) ? { tema } : {}), ...(explico ? { escritaPorIa: true } : {}) };
+      return { ...respuesta, consumo, herramienta: llamada.nombre, ...(temaValido(tema, modulos) ? { tema } : {}), ...(explico ? { escritaPorIa: true } : {}) };
     }
-    if (!r.texto) return { texto: 'No te entendí. Probá escribirlo de otra forma.' };
+    if (!r.texto) return { texto: 'No te entendí. Probá escribirlo de otra forma.', consumo };
     const texto = mostrar(r.texto, marcas);
     const pantalla = pantallaNombrada(dto.pregunta, texto, modulos);
-    if (!pantalla) return { texto, escritaPorIa: true };
+    if (!pantalla) return { texto, escritaPorIa: true, consumo };
     const p = PANTALLAS[pantalla];
-    return { texto, escritaPorIa: true, tema: pantalla, acciones: [{ texto: p.texto, ruta: p.ruta }] };
+    return { texto, escritaPorIa: true, consumo, tema: pantalla, acciones: [{ texto: p.texto, ruta: p.ruta }] };
   }
 
   // ── Límites ──────────────────────────────────────────────────────────────
@@ -180,6 +206,8 @@ export class AsistenteService {
         return this.buscarMateriales(tenantId, cadena(a.material));
       case 'buscar_cliente':
         return this.buscarCliente(tenantId, cadena(a.cliente));
+      case 'resumen_de_caja':
+        return this.resumenDeCaja(tenantId, cadena(a.periodo), cadena(a.enfoque));
       default: {
         const p = PANTALLAS[cadena(a.pantalla)];
         if (!p || (p.modulo && !modulos.includes(p.modulo))) return { texto: 'No encontré esa parte del sistema. Fijate en el menú.' };
@@ -339,6 +367,62 @@ export class AsistenteService {
   }
 
   /** Muestra las primeras; el botón lleva al resto. */
+  /** La caja de un período, armada acá: los importes y nombres no pasan por la IA. */
+  private async resumenDeCaja(tenantId: string, periodoPedido: string, enfoquePedido: string): Promise<RespuestaAsistente> {
+    const periodo = (PERIODOS_CAJA as readonly string[]).includes(periodoPedido) ? (periodoPedido as (typeof PERIODOS_CAJA)[number]) : 'este_mes';
+    const enfoque = (ENFOQUES_CAJA as readonly string[]).includes(enfoquePedido) ? (enfoquePedido as (typeof ENFOQUES_CAJA)[number]) : 'todo';
+    const { desde, hasta, texto: cuando } = rangoCaja(periodo);
+    const r = await this.caja.resumen(tenantId, { desde, hasta });
+    const ver = [{ texto: 'Ver resumen de caja', ruta: '/caja/resumen' }];
+    const $ = (v: string) => dinero(v, 'ARS');
+    if (Number(r.ingresos) === 0 && Number(r.egresos) === 0) return { texto: `${cuando} no hay nada cargado en la caja.`, acciones: ver };
+    const ordenar = (filas: Array<{ titulo: string; v: string }>) =>
+      filas.filter((f) => Number(f.v) > 0).sort((a, b) => Number(b.v) - Number(a.v)).map((f) => ({ titulo: f.titulo, valor: $(f.v) }));
+
+    if (enfoque === 'en_que_se_fue' || enfoque === 'proveedores') {
+      if (Number(r.egresos) === 0) return { texto: `${cuando} no salió plata de la caja.`, acciones: ver };
+      const pagos = r.pagosPorProveedor.map((p) => ({ titulo: p.nombre, detalle: p.cantidad === 1 ? '1 pago' : `${p.cantidad} pagos`, valor: $(p.total) }));
+      if (enfoque === 'proveedores') {
+        if (!pagos.length) return { texto: `${cuando} no se le pagó a ningún proveedor desde la caja.`, acciones: ver };
+        return { texto: `${cuando} se les pagó ${$(r.egresosPorCategoria.PAGO_PROVEEDOR)} a proveedores. A quién más:`, filas: pagos.slice(0, MAX_FILAS), acciones: ver };
+      }
+      const gastos = Number(r.egresosPorCategoria.GASTO);
+      const aProveedores = Number(r.egresosPorCategoria.PAGO_PROVEEDOR);
+      const mayor = gastos >= aProveedores ? `en gastos (${$(r.egresosPorCategoria.GASTO)})` : `en pagos a proveedores (${$(r.egresosPorCategoria.PAGO_PROVEEDOR)})`;
+      const filas = [...ordenar([{ titulo: 'Gastos', v: r.egresosPorCategoria.GASTO }]), ...pagos];
+      return { texto: `${cuando} salieron ${$(r.egresos)}. Lo que más se llevó fue ${mayor}.`, filas: filas.slice(0, MAX_FILAS), acciones: ver };
+    }
+    if (enfoque === 'repartos') {
+      if (!r.repartosPorCliente.length) return { texto: `${cuando} no hubo repartos.`, acciones: ver };
+      return {
+        texto: `${cuando} entraron ${$(r.ingresosPorCategoria.REPARTO)} por repartos:`,
+        filas: r.repartosPorCliente.slice(0, MAX_FILAS).map((c) => ({ titulo: c.nombre, detalle: c.cantidad === 1 ? '1 reparto' : `${c.cantidad} repartos`, valor: $(c.total) })),
+        acciones: ver,
+      };
+    }
+    const entradas = ordenar([
+      { titulo: 'Mostrador', v: r.ingresosPorCategoria.MOSTRADOR },
+      { titulo: 'Repartos', v: r.ingresosPorCategoria.REPARTO },
+      { titulo: 'Otros ingresos', v: r.ingresosPorCategoria.OTRO },
+    ]);
+    if (enfoque === 'de_donde_entro') {
+      if (Number(r.ingresos) === 0) return { texto: `${cuando} no entró plata a la caja.`, acciones: ver };
+      return { texto: `${cuando} entraron ${$(r.ingresos)}:`, filas: entradas, acciones: ver };
+    }
+    const quedo = Number(r.saldo) < 0 ? `salió ${$(String(-Number(r.saldo)))} más de lo que entró` : `quedaron ${$(r.saldo)}`;
+    return {
+      texto: `${cuando} entraron ${$(r.ingresos)} y salieron ${$(r.egresos)}: ${quedo}.`,
+      filas: [
+        ...entradas,
+        ...ordenar([
+          { titulo: 'Gastos', v: r.egresosPorCategoria.GASTO },
+          { titulo: 'Pagos a proveedores', v: r.egresosPorCategoria.PAGO_PROVEEDOR },
+        ]).map((f) => ({ ...f, valor: `- ${f.valor}` })),
+      ],
+      acciones: ver,
+    };
+  }
+
   private conFilas(texto: string, filas: FilaAsistente[], resto: { texto: string; ruta: string }): RespuestaAsistente {
     return { texto, filas: filas.slice(0, MAX_FILAS), acciones: filas.length > MAX_FILAS ? [resto] : undefined };
   }

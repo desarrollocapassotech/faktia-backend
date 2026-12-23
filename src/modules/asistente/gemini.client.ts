@@ -40,14 +40,15 @@ export class GeminiClient {
     return this.config.get<string>('GEMINI_API_KEY')?.trim() ?? '';
   }
 
-  async consultar(p: PedidoIa): Promise<RespuestaIa> {
+  /** `modelo`: el que contestó, el principal o el de respaldo. */
+  async consultar(p: PedidoIa): Promise<RespuestaIa & { modelo: string }> {
     const principal = this.config.get<string>('GEMINI_MODELO')?.trim() || MODELO_POR_DEFECTO;
     const respaldo = this.config.get<string>('GEMINI_MODELO_RESPALDO')?.trim() || RESPALDO_POR_DEFECTO;
     const primero = await this.intentar(principal, p, ESPERA_PRINCIPAL_MS);
-    if ('respuesta' in primero) return primero.respuesta;
+    if ('respuesta' in primero) return { ...primero.respuesta, modelo: principal };
     if (respaldo === principal) throw primero.error;
     const segundo = await this.intentar(respaldo, p, ESPERA_RESPALDO_MS);
-    if ('respuesta' in segundo) return segundo.respuesta;
+    if ('respuesta' in segundo) return { ...segundo.respuesta, modelo: respaldo };
     throw segundo.error;
   }
 

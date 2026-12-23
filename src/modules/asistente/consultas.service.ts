@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import type { Consumo } from './claude.client';
 
 export interface NuevaConsulta {
   tenantId: string;
@@ -9,6 +10,8 @@ export interface NuevaConsulta {
   herramienta?: string;
   tema?: string;
   error?: boolean;
+  /** Qué modelo contestó y cuánto costó. */
+  consumo?: Consumo;
 }
 
 const POR_PAGINA = 50;
@@ -22,8 +25,9 @@ export class ConsultasAsistenteService {
 
   /** No demora la respuesta: si no se puede guardar, queda solo el aviso en el log. */
   guardar(c: NuevaConsulta): void {
+    const { consumo, ...datos } = c;
     this.prisma.consultaAsistente
-      .create({ data: { ...c, pregunta: c.pregunta.slice(0, 500), respuesta: c.respuesta.slice(0, 4000) } })
+      .create({ data: { ...datos, ...consumo, pregunta: c.pregunta.slice(0, 500), respuesta: c.respuesta.slice(0, 4000) } })
       .catch((e: Error) => this.logger.warn(`No se pudo guardar la consulta: ${e.message}`));
   }
 

@@ -186,6 +186,7 @@ model Tenant {
   movimientosProveedor  MovimientoProveedor[]
   consultasAsistente    ConsultaAsistente[]
   movimientosCaja       MovimientoCaja[]
+  configuracionCaja     ConfiguracionCaja?
   cheques               Cheque[]
 
   @@map("tenants")
@@ -198,19 +199,26 @@ enum PerfilUsuario {
 
 /// Lo que preguntan las empresas al asistente y qué se les contestó. Solo lo ve el panel de Faktia.
 model ConsultaAsistente {
-  id          String   @id @default(cuid())
-  tenantId    String
-  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  usuarioId   String?
-  pregunta    String
-  respuesta   String
-  herramienta String? // la función que eligió la IA (deudas_de_clientes, abrir_pantalla…)
-  tema        String? // la pantalla o función de la que se habló
-  error       Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  usuarioId     String?
+  pregunta      String
+  respuesta     String
+  herramienta   String? // la función que eligió la IA (deudas_de_clientes, abrir_pantalla…)
+  tema          String? // la pantalla o función de la que se habló
+  error         Boolean  @default(false)
+  // Qué modelo contestó y cuánto costó (gratis: 0). Suma el gasto del mes contra el tope.
+  proveedor     String? // claude | gemini
+  modelo        String?
+  tokensEntrada Int?
+  tokensSalida  Int?
+  costoUsd      Decimal? @db.Decimal(12, 6)
+  createdAt     DateTime @default(now())
 
   @@index([tenantId, createdAt])
   @@index([createdAt])
+  @@index([proveedor, createdAt])
   @@map("consultas_asistente")
 }
 
@@ -440,6 +448,7 @@ model Cliente {
   comprobantes  Comprobante[]
   recibos       Recibo[]
   movimientosCc MovimientoCuentaCorriente[]
+  repartosCaja  MovimientoCaja[]
   proyectos     Proyecto[]
   presupuestos  Presupuesto[]
   listados      ListadoMateriales[]
@@ -1131,6 +1140,9 @@ model MovimientoProveedor {
   fechaVencimiento DateTime?               @db.Date // solo compras
   observaciones    String?
   creadoPorId      String?
+  /// Pago cargado en la caja: se crea, cambia y borra desde ahí (no se toca en la cuenta corriente).
+  movimientoCajaId String?                 @unique
+  movimientoCaja   MovimientoCaja?         @relation(fields: [movimientoCajaId], references: [id], onDelete: Cascade)
   createdAt        DateTime                @default(now())
   updatedAt        DateTime                @updatedAt
 
@@ -1233,13 +1245,14 @@ enum TipoMovimientoCaja {
   EGRESO
 }
 
-/// Ingresos: MOSTRADOR, TRANSFERENCIA, REPARTO. Egresos: GASTO (operativo), PAGO_PROVEEDOR.
+/// Ingresos: MOSTRADOR, REPARTO, OTRO (cómo entró lo dice el medio). Egresos: GASTO (operativo), PAGO_PROVEEDOR.
 enum CategoriaCaja {
   MOSTRADOR
-  TRANSFERENCIA
+  TRANSFERENCIA // en desuso: es MOSTRADOR con medio TRANSFERENCIA (la API la rechaza)
   REPARTO
   GASTO
   PAGO_PROVEEDOR
+  OTRO
 }
 
 enum MedioPagoCaja {
@@ -1252,29 +1265,45 @@ enum MedioPagoCaja {
 /// Un renglón de la caja: lo que entró o salió en un turno. Importe siempre positivo; el tipo da el signo.
 /// Con cheque: el ingreso lo deja en cartera; el egreso entrega uno propio o uno de terceros de la cartera.
 model MovimientoCaja {
-  id            String             @id @default(cuid())
+  id            String               @id @default(cuid())
   tenantId      String
-  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tipo          TipoMovimientoCaja
-  fecha         DateTime           @db.Date
+  fecha         DateTime             @db.Date
   turno         TurnoCaja
   categoria     CategoriaCaja
   medio         MedioPagoCaja
-  importe       Decimal            @db.Decimal(15, 2)
+  importe       Decimal              @db.Decimal(15, 2)
   concepto      String? // detalle libre (en repartos, a quién)
   proveedorId   String? // solo pagos a proveedores
-  proveedor     Proveedor?         @relation(fields: [tenantId, proveedorId], references: [tenantId, id], onDelete: Restrict)
+  proveedor     Proveedor?           @relation(fields: [tenantId, proveedorId], references: [tenantId, id], onDelete: Restrict)
+  clienteId     String? // solo repartos: a quién se le entregó
+  cliente       Cliente?             @relation(fields: [tenantId, clienteId], references: [tenantId, id], onDelete: Restrict)
   chequeId      String?
-  cheque        Cheque?            @relation(fields: [tenantId, chequeId], references: [tenantId, id], onDelete: Restrict)
+  cheque        Cheque?              @relation(fields: [tenantId, chequeId], references: [tenantId, id], onDelete: Restrict)
   observaciones String?
   creadoPorId   String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  /// Si es un pago a proveedor, su pago en la cuenta corriente del proveedor.
+  pagoEnCuenta  MovimientoProveedor?
 
   @@unique([tenantId, id])
   @@index([tenantId, fecha])
   @@index([tenantId, chequeId])
+  @@index([tenantId, clienteId])
   @@map("movimientos_caja")
+}
+
+/// Configuración de la caja de una empresa (sin fila: los valores por defecto).
+model ConfiguracionCaja {
+  tenantId         String   @id
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Minutos desde las 0 en que arranca el turno tarde (840 = 14:00), en hora de Argentina.
+  inicioTurnoTarde Int      @default(840)
+  updatedAt        DateTime @updatedAt
+
+  @@map("configuracion_caja")
 }
 
 enum TipoCheque {

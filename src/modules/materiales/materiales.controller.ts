@@ -1,11 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentAuth, Modulo, type AuthContext } from '../auth';
+import { AccesoEmpleado, CurrentAuth, Modulo, type AuthContext } from '../auth';
 import { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
 import { MaterialesService } from './materiales.service';
 
-// Los proveedores los usan materiales y la caja (pagos a proveedores).
+// Los proveedores los usan materiales y la caja (pagos a proveedores). El mostrador también los gestiona.
 @Modulo('materiales', 'caja')
+@AccesoEmpleado()
 @Controller('proveedores')
 export class ProveedoresController {
   constructor(private readonly materiales: MaterialesService) {}

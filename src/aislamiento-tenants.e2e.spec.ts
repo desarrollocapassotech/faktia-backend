@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import ExcelJS from 'exceljs';
 import type { AddressInfo } from 'net';
 import { AppModule } from './app.module';
+import { ClaudeClient } from './modules/asistente/claude.client';
 import { GeminiClient } from './modules/asistente/gemini.client';
 import { ComprobantesService } from './modules/comprobantes';
 import { hashPassword } from './modules/auth/password';
@@ -300,12 +301,14 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     ['POST', '/listados-materiales', { titulo: 'x', fecha: '2026-09-29', precios: 'NINGUNO', proyectoId: a.proyecto, renglones: [] }],
     ['POST', '/materiales', { nombre: 'x', unidad: 'x', proveedorId: a.proveedor }],
     // Caja: ni movimientos ni cheques de A; un movimiento o cheque de B no puede usar proveedores ni cheques de A.
-    ['PATCH', `/caja/movimientos/${a.movimientoCaja}`, { tipo: 'INGRESO', turno: 'TARDE', categoria: 'REPARTO', medio: 'CHEQUE', importe: '500' }],
+    ['PATCH', `/caja/movimientos/${a.movimientoCaja}`, { tipo: 'INGRESO', concepto: 'Pan', turno: 'TARDE', categoria: 'REPARTO', medio: 'CHEQUE', importe: '500', clienteId: a.cliente }],
+    // Un reparto de B no puede ir a un cliente de A.
+    ['POST', '/caja/movimientos', { tipo: 'INGRESO', concepto: 'Pan', turno: 'MANANA', categoria: 'REPARTO', medio: 'EFECTIVO', importe: '1', clienteId: a.cliente }],
     ['DELETE', `/caja/movimientos/${a.movimientoCaja}`],
     ['PATCH', `/caja/cheques/${a.cheque}`, { estado: 'DEPOSITADO' }],
     ['DELETE', `/caja/cheques/${a.cheque}`],
-    ['POST', '/caja/movimientos', { tipo: 'EGRESO', turno: 'MANANA', categoria: 'PAGO_PROVEEDOR', medio: 'EFECTIVO', importe: '1', proveedorId: a.proveedor }],
-    ['POST', '/caja/movimientos', { tipo: 'EGRESO', turno: 'MANANA', categoria: 'GASTO', medio: 'CHEQUE', importe: '500', chequeId: a.cheque }],
+    ['POST', '/caja/movimientos', { tipo: 'EGRESO', turno: 'MANANA', categoria: 'PAGO_PROVEEDOR', medio: 'EFECTIVO', importe: '1', concepto: 'x', proveedorId: a.proveedor }],
+    ['POST', '/caja/movimientos', { tipo: 'EGRESO', turno: 'MANANA', categoria: 'GASTO', medio: 'CHEQUE', importe: '500', concepto: 'x', chequeId: a.cheque }],
     ['POST', '/caja/cheques', { tipo: 'PROPIO', banco: 'x', numero: '1', fechaPago: '2026-12-31', importe: '1', proveedorId: a.proveedor }],
     // El panel de administración no acepta la sesión de una empresa.
     ['GET', '/admin/empresas'],
@@ -367,7 +370,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
   });
 
   it('los listados de B no muestran nada de A', async () => {
-    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/comprobantes?fiscales=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales', '/caja/dia', '/caja/proveedores', '/caja/cheques', `/caja/movimientos?desde=2026-01-01&hasta=${hoyYmd()}`, `/caja/resumen?desde=2026-01-01&hasta=${hoyYmd()}`];
+    const rutas = ['/clientes', '/comprobantes', '/comprobantes?incluirRecibos=true', '/comprobantes?fiscales=true', '/recibos/siguiente-numero?tipo=COBRO', '/importaciones', '/importaciones/items', '/configuracion/tarifas', '/configuracion/plantillas-mapeo', '/integraciones', '/configuracion/webhooks', '/configuracion/puntos-venta', '/cuenta-corriente/cuentas', '/cuenta-corriente/resumen', '/cuenta-corriente/proveedores', '/proyectos', '/avisos/vista-previa', '/avisos/historial', '/presupuestos', '/presupuestos/biblioteca/items', '/presupuestos/biblioteca/observaciones', '/proveedores', '/materiales', '/listados-materiales', '/caja/dia', '/caja/proveedores', '/caja/clientes', '/caja/configuracion', '/caja/cheques', `/caja/movimientos?desde=2026-01-01&hasta=${hoyYmd()}`, `/caja/resumen?desde=2026-01-01&hasta=${hoyYmd()}`];
     const idsA = Object.values(a);
     const filtrados: string[] = [];
     for (const ruta of rutas) {
@@ -414,9 +417,23 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     expect(valores.some((v) => v.includes('exportado de A') || v.includes('70000000000001'))).toBe(false);
   });
 
+  it('el resumen de caja de B, en Excel o PDF, no trae movimientos de A', async () => {
+    const rango = `desde=${hoyYmd()}&hasta=${hoyYmd()}`;
+    const res = await fetch(`${base}/caja/resumen/excel?${rango}`, { headers: { Authorization: `Bearer ${tokenB}` } });
+    expect(res.status).toBe(200);
+    const libro = new ExcelJS.Workbook();
+    await libro.xlsx.load(await res.arrayBuffer());
+    // A tiene un reparto de hoy; B no cargó nada: solo la fila de títulos.
+    expect(libro.getWorksheet('Movimientos')!.actualRowCount).toBe(1);
+    expect(libro.getWorksheet('Día por día')!.actualRowCount).toBe(1);
+    expect((await fetch(`${base}/caja/resumen/pdf?${rango}`, { headers: { Authorization: `Bearer ${tokenB}` } })).status).toBe(200);
+  });
+
   it('el asistente solo contesta con datos de la propia empresa y no manda nombres a la IA', async () => {
     const gemini = app.get(GeminiClient);
     jest.spyOn(gemini, 'disponible').mockReturnValue(true);
+    // Sin Claude: así contesta siempre el Gemini simulado (y no se gasta nada en los tests).
+    jest.spyOn(app.get(ClaudeClient), 'disponible').mockReturnValue(false);
     const consultar = jest.spyOn(gemini, 'consultar');
     const llamadas: Array<[string, Record<string, unknown>]> = [
       ['deudas_de_clientes', { cliente: 'Cliente A' }],
@@ -429,11 +446,12 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       ['buscar_presupuestos', {}],
       ['buscar_materiales', { material: 'Perfil A' }],
       ['buscar_cliente', { cliente: 'Cliente A' }],
+      ['resumen_de_caja', { periodo: 'hoy' }],
       ['abrir_pantalla', { pantalla: 'clientes' }],
     ];
     const idsA = Object.values(a);
     for (const [nombre, argumentos] of llamadas) {
-      consultar.mockResolvedValueOnce({ texto: '', llamada: { nombre, argumentos } });
+      consultar.mockResolvedValueOnce({ texto: '', llamada: { nombre, argumentos }, modelo: 'gemini-prueba' });
       const r = await http('POST', '/asistente/preguntar', { token: tokenB, body: { pregunta: 'hola' } });
       // Pasadas las 10 por minuto corta el límite de pedidos.
       if (r.status === 429) continue;

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CajaModule } from '../caja';
 import { ClientesModule } from '../clientes';
 import { CuentaCorrienteModule } from '../cuenta-corriente';
 import { MaterialesModule } from '../materiales';
@@ -7,12 +8,14 @@ import { TenantsModule } from '../tenants';
 import { AsistenteController } from './asistente.controller';
 import { AsistenteService } from './asistente.service';
 import { ConsultasAsistenteService } from './consultas.service';
+import { ClaudeClient } from './claude.client';
 import { GeminiClient } from './gemini.client';
+import { ModeloIaService } from './modelo-ia.service';
 
 @Module({
-  imports: [ClientesModule, CuentaCorrienteModule, MaterialesModule, PresupuestosModule, TenantsModule],
+  imports: [CajaModule, ClientesModule, CuentaCorrienteModule, MaterialesModule, PresupuestosModule, TenantsModule],
   controllers: [AsistenteController],
-  providers: [AsistenteService, ConsultasAsistenteService, GeminiClient],
+  providers: [AsistenteService, ConsultasAsistenteService, GeminiClient, ClaudeClient, ModeloIaService],
   exports: [ConsultasAsistenteService],
 })
 export class AsistenteModule {}

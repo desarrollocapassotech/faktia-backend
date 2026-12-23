@@ -3,14 +3,18 @@ import { Prisma, type Cheque, type EstadoCheque, type MovimientoCaja, type TipoC
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { UsuariosService, type AuthContext } from '../auth';
-import { MaterialesService } from '../materiales';
-import { aYmd, DIAS_CHEQUES_PROXIMOS, DIAS_MAXIMOS_RANGO, deYmd, hoyYmd, resumirCaja, sumarDias, TURNOS, validarMovimiento } from './domain/caja';
-import type { ActualizarChequeDto, CrearChequeDto, DatosChequeDto, ListarChequesQuery, MovimientoCajaDto, RangoCajaQuery, ResumenCajaQuery } from './dto/caja.dto';
+import { ClientesService } from '../clientes';
+import { CuentaProveedoresService, MaterialesService } from '../materiales';
+import { TenantsService } from '../tenants';
+import { aHora, aMinutos, aYmd, DIAS_CHEQUES_PROXIMOS, DIAS_MAXIMOS_RANGO, deYmd, hoyYmd, INICIO_TURNO_TARDE, resumirCaja, sumarDias, TURNOS, turnoAhora, validarMovimiento } from './domain/caja';
+import { excelResumen, MAX_MOVIMIENTOS_EXPORTACION, pdfResumen } from './exportar-resumen';
+import type { ActualizarChequeDto, ClienteRapidoDto, ConfiguracionCajaDto, CrearChequeDto, DatosChequeDto, ListarChequesQuery, MovimientoCajaDto, RangoCajaQuery, ResumenCajaQuery } from './dto/caja.dto';
 
 type Tx = Prisma.TransactionClient;
 
 const INCLUDE_MOVIMIENTO = {
   proveedor: { select: { id: true, nombre: true } },
+  cliente: { select: { id: true, razonSocial: true } },
   cheque: { select: { id: true, tipo: true, estado: true, banco: true, numero: true, fechaPago: true } },
 } as const;
 type MovimientoConRelaciones = Prisma.MovimientoCajaGetPayload<{ include: typeof INCLUDE_MOVIMIENTO }>;
@@ -49,6 +53,9 @@ export class CajaService {
     private readonly prisma: PrismaService,
     private readonly usuarios: UsuariosService,
     private readonly materiales: MaterialesService,
+    private readonly cuentaProveedores: CuentaProveedoresService,
+    private readonly clientes: ClientesService,
+    private readonly tenants: TenantsService,
   ) {}
 
   // ───────────────────────────── Caja del día ─────────────────────────────
@@ -73,17 +80,49 @@ export class CajaService {
     return {
       fecha: ymd,
       hoy,
+      turnoActual: turnoAhora(new Date(), await this.inicioTurnoTarde(auth.tenantId)),
       soloLoMio: esEmpleado(auth),
-      turnos,
-      total: { ingresos: total.ingresos, egresos: total.egresos, saldo: total.saldo, porMedio: total.porMedio },
+      // El mostrador ve solo la lista de lo que cargó: los totales son de la oficina.
+      turnos: esEmpleado(auth) ? null : turnos,
+      total: esEmpleado(auth) ? null : { ingresos: total.ingresos, egresos: total.egresos, saldo: total.saldo, porMedio: total.porMedio },
       movimientos: await this.vistas(auth, movimientos),
     };
   }
 
-  /** Proveedores activos para elegir en un pago (lo único de proveedores que ve el empleado). */
+  /** Proveedores activos para elegir en un pago. */
   async proveedores(tenantId: string) {
     const lista = await this.materiales.listarProveedores(tenantId, {});
     return lista.map((p) => ({ id: p.id, nombre: p.nombre }));
+  }
+
+  /** Clientes activos para elegir en un reparto (a quién se le entregó). */
+  async clientesParaReparto(tenantId: string) {
+    const lista = await this.clientes.todosParaCuentas(tenantId);
+    return lista.filter((c) => c.activo).map((c) => ({ id: c.id, nombre: c.razonSocial }));
+  }
+
+  /** Alta rápida desde un reparto: solo el nombre, como consumidor final. La oficina completa los datos después. */
+  async crearClienteRapido(tenantId: string, dto: ClienteRapidoDto) {
+    const c = await this.clientes.crear(tenantId, { razonSocial: dto.nombre, tipoDocumento: 'CONSUMIDOR_FINAL', numeroDocumento: '0', condicionIva: 'CONSUMIDOR_FINAL' });
+    return { id: c.id, nombre: c.razonSocial };
+  }
+
+  // ───────────────────────────── Configuración ─────────────────────────────
+
+  async configuracion(tenantId: string) {
+    return { horaTurnoTarde: aHora(await this.inicioTurnoTarde(tenantId)) };
+  }
+
+  async guardarConfiguracion(tenantId: string, dto: ConfiguracionCajaDto) {
+    const inicioTurnoTarde = aMinutos(dto.horaTurnoTarde);
+    await this.prisma.configuracionCaja.upsert({ where: { tenantId }, create: { tenantId, inicioTurnoTarde }, update: { inicioTurnoTarde } });
+    return this.configuracion(tenantId);
+  }
+
+  /** Desde qué minuto del día es turno tarde en la empresa (sin configurar: las 14). */
+  private async inicioTurnoTarde(tenantId: string) {
+    const c = await this.prisma.configuracionCaja.findUnique({ where: { tenantId } });
+    return c?.inicioTurnoTarde ?? INICIO_TURNO_TARDE;
   }
 
   async crearMovimiento(auth: AuthContext, dto: MovimientoCajaDto) {
@@ -93,8 +132,10 @@ export class CajaService {
     if (dto.cheque && dto.chequeId) throw new BadRequestException('Cargá un cheque nuevo o elegí uno de la cartera, no los dos.');
     if (dto.tipo === 'INGRESO' && dto.chequeId) throw new BadRequestException('Un cheque que entra se carga con sus datos.');
     const proveedorId = dto.proveedorId ?? null;
-    const error = validarMovimiento({ tipo: dto.tipo, categoria: dto.categoria, medio: dto.medio, proveedorId, conCheque: Boolean(dto.cheque || dto.chequeId) });
+    const clienteId = dto.clienteId ?? null;
+    const error = validarMovimiento({ tipo: dto.tipo, categoria: dto.categoria, medio: dto.medio, proveedorId, clienteId, concepto: dto.concepto, conCheque: Boolean(dto.cheque || dto.chequeId) });
     if (error) throw new BadRequestException(error);
+    const turnoDeAhora = turnoAhora(new Date(), await this.inicioTurnoTarde(auth.tenantId));
 
     const id = await this.conErroresDeFk(() =>
       this.prisma.$transaction(async (tx) => {
@@ -106,17 +147,20 @@ export class CajaService {
             tenantId: auth.tenantId,
             tipo: dto.tipo,
             fecha: dia,
-            turno: dto.turno,
+            // El mostrador no elige el turno: sale de la hora en que carga.
+            turno: esEmpleado(auth) ? turnoDeAhora : (dto.turno ?? turnoDeAhora),
             categoria: dto.categoria,
             medio: dto.medio,
             importe: dto.importe,
             concepto: dto.concepto ?? null,
             proveedorId,
+            clienteId,
             chequeId,
             observaciones: dto.observaciones ?? null,
             creadoPorId: auth.usuarioId ?? null,
           },
         });
+        await this.sincronizarCuentaProveedor(tx, auth.tenantId, m);
         return m.id;
       }),
     );
@@ -135,7 +179,8 @@ export class CajaService {
     } else if (dto.medio === 'CHEQUE') {
       throw new BadRequestException('Para cobrar o pagar con cheque, cargá un movimiento nuevo.');
     }
-    const error = validarMovimiento({ tipo: dto.tipo, categoria: dto.categoria, medio: dto.medio, proveedorId, conCheque: Boolean(actual.chequeId) });
+    const clienteId = dto.clienteId ?? null;
+    const error = validarMovimiento({ tipo: dto.tipo, categoria: dto.categoria, medio: dto.medio, proveedorId, clienteId, concepto: dto.concepto, conCheque: Boolean(actual.chequeId) });
     if (error) throw new BadRequestException(error);
 
     await this.conErroresDeFk(() =>
@@ -145,15 +190,17 @@ export class CajaService {
           data: {
             tipo: dto.tipo,
             fecha: dia,
-            turno: dto.turno,
+            turno: esEmpleado(auth) ? actual.turno : (dto.turno ?? actual.turno),
             categoria: dto.categoria,
             medio: dto.medio,
             importe: dto.importe,
             concepto: dto.concepto ?? null,
             proveedorId,
+            clienteId,
             observaciones: dto.observaciones ?? null,
           },
         });
+        await this.sincronizarCuentaProveedor(tx, auth.tenantId, { id, categoria: dto.categoria, proveedorId, importe: dto.importe, fecha: dia, concepto: dto.concepto ?? null, creadoPorId: actual.creadoPorId });
         // El cheque entregado sigue al proveedor del pago.
         if (actual.chequeId && actual.tipo === 'EGRESO') {
           await tx.cheque.updateMany({ where: { tenantId: auth.tenantId, id: actual.chequeId }, data: { proveedorId } });
@@ -186,6 +233,16 @@ export class CajaService {
     return { id };
   }
 
+  /** Un pago a proveedor de la caja queda también en la cuenta corriente del proveedor (y se saca si deja de serlo). */
+  private sincronizarCuentaProveedor(
+    tx: Tx,
+    tenantId: string,
+    m: Pick<MovimientoCaja, 'id' | 'categoria' | 'proveedorId' | 'fecha' | 'concepto' | 'creadoPorId'> & { importe: Decimal.Value | Prisma.Decimal },
+  ) {
+    const pago = m.categoria === 'PAGO_PROVEEDOR' && m.proveedorId ? { proveedorId: m.proveedorId, importe: m.importe.toString(), fecha: m.fecha, concepto: m.concepto, creadoPorId: m.creadoPorId } : null;
+    return this.cuentaProveedores.sincronizarPagoDeCaja(tx, tenantId, m.id, pago);
+  }
+
   // ───────────────────────────── Oficina ─────────────────────────────
 
   /** Movimientos de un rango, el más nuevo primero (para revisar egresos, repartos, etc.). */
@@ -208,7 +265,7 @@ export class CajaService {
     const [movimientos, cartera, propios] = await Promise.all([
       this.prisma.movimientoCaja.findMany({
         where: { tenantId, fecha: { gte: desde, lte: hasta } },
-        select: { tipo: true, fecha: true, turno: true, categoria: true, medio: true, importe: true, proveedorId: true, proveedor: { select: { nombre: true } } },
+        select: { tipo: true, fecha: true, turno: true, categoria: true, medio: true, importe: true, proveedorId: true, proveedor: { select: { nombre: true } }, clienteId: true, cliente: { select: { razonSocial: true } } },
       }),
       this.prisma.cheque.findMany({ where: { tenantId, tipo: 'TERCERO', estado: 'EN_CARTERA' }, orderBy: [{ fechaPago: 'asc' }, { id: 'asc' }] }),
       this.prisma.cheque.findMany({
@@ -225,6 +282,15 @@ export class CajaService {
       p.total = p.total.plus(m.importe.toString());
       p.cantidad += 1;
       pagos.set(m.proveedorId, p);
+    }
+    // Lo que entró por repartos, por cliente (base de la liquidación mensual de cada uno).
+    const repartos = new Map<string, { clienteId: string; nombre: string; total: Decimal; cantidad: number }>();
+    for (const m of movimientos) {
+      if (m.categoria !== 'REPARTO' || !m.clienteId) continue;
+      const r = repartos.get(m.clienteId) ?? { clienteId: m.clienteId, nombre: m.cliente?.razonSocial ?? '', total: new Decimal(0), cantidad: 0 };
+      r.total = r.total.plus(m.importe.toString());
+      r.cantidad += 1;
+      repartos.set(m.clienteId, r);
     }
     const suma = (cs: Cheque[]) => cs.reduce((t, c) => t.plus(c.importe.toString()), new Decimal(0)).toFixed(2);
     const corto = (c: Cheque & { proveedor?: { nombre: string } | null }) => ({
@@ -246,6 +312,9 @@ export class CajaService {
       pagosPorProveedor: [...pagos.values()]
         .sort((a, b) => b.total.comparedTo(a.total))
         .map((p) => ({ proveedorId: p.proveedorId, nombre: p.nombre, total: p.total.toFixed(2), cantidad: p.cantidad })),
+      repartosPorCliente: [...repartos.values()]
+        .sort((a, b) => b.total.comparedTo(a.total))
+        .map((r) => ({ clienteId: r.clienteId, nombre: r.nombre, total: r.total.toFixed(2), cantidad: r.cantidad })),
       cheques: {
         diasProximos: DIAS_CHEQUES_PROXIMOS,
         enCartera: { cantidad: cartera.length, total: suma(cartera) },
@@ -253,6 +322,42 @@ export class CajaService {
         propiosADebitar: { cantidad: propios.length, total: suma(propios), cheques: propios.map(corto) },
       },
     };
+  }
+
+  /** El resumen del período en Excel (con día por día y cada movimiento) o en PDF. */
+  async exportarResumen(tenantId: string, q: ResumenCajaQuery, formato: 'excel' | 'pdf'): Promise<{ archivo: Buffer; nombre: string }> {
+    const [r, emisor] = await Promise.all([this.resumen(tenantId, q), this.tenants.obtenerEmisor(tenantId)]);
+    const nombre = `caja_${q.desde}${q.desde === q.hasta ? '' : `_${q.hasta}`}`;
+    if (formato === 'pdf') {
+      const plantilla = await this.tenants.obtenerPlantilla(tenantId);
+      const lineas = [emisor.razonSocial && emisor.razonSocial !== emisor.nombreFantasia ? emisor.razonSocial : '', emisor.domicilioFiscal ?? '', emisor.telefono ? `Tel. ${emisor.telefono}` : ''].filter(Boolean);
+      const archivo = await pdfResumen(r, { nombre: emisor.nombreFantasia, lineas }, { colorPrimario: plantilla.colorPrimario, logo: plantilla.logo });
+      return { archivo, nombre: `${nombre}.pdf` };
+    }
+    const { desde, hasta } = this.rango(q.desde, q.hasta);
+    const movimientos = await this.prisma.movimientoCaja.findMany({
+      where: { tenantId, fecha: { gte: desde, lte: hasta } },
+      include: INCLUDE_MOVIMIENTO,
+      orderBy: [{ fecha: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_MOVIMIENTOS_EXPORTACION + 1,
+    });
+    if (movimientos.length > MAX_MOVIMIENTOS_EXPORTACION) throw new BadRequestException('Hay demasiados movimientos para exportar de una vez: acortá el período.');
+    const nombres = await this.usuarios.nombres(
+      tenantId,
+      movimientos.map((m) => m.creadoPorId).filter((x): x is string => Boolean(x)),
+    );
+    const filas = movimientos.map((m) => ({
+      fecha: aYmd(m.fecha)!,
+      turno: m.turno,
+      tipo: m.tipo,
+      categoria: m.categoria,
+      medio: m.medio,
+      importe: m.importe.toFixed(2),
+      detalle: [m.concepto, m.observaciones].filter(Boolean).join(' · '),
+      quien: m.proveedor?.nombre ?? m.cliente?.razonSocial ?? '',
+      cargadoPor: (m.creadoPorId && nombres.get(m.creadoPorId)) || '',
+    }));
+    return { archivo: await excelResumen(r, filas, emisor.nombreFantasia), nombre: `${nombre}.xlsx` };
   }
 
   // ───────────────────────────── Cheques ─────────────────────────────
@@ -385,7 +490,8 @@ export class CajaService {
       return await fn();
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
-        throw new BadRequestException(String(err.meta?.field_name ?? '').includes('cheque') ? 'No encontramos ese cheque.' : 'No encontramos ese proveedor.');
+        const campo = String(err.meta?.field_name ?? '');
+        throw new BadRequestException(campo.includes('cheque') ? 'No encontramos ese cheque.' : campo.includes('cliente') ? 'No encontramos ese cliente.' : 'No encontramos ese proveedor.');
       }
       throw err;
     }
@@ -407,6 +513,7 @@ export class CajaService {
       importe: m.importe.toFixed(2),
       concepto: m.concepto,
       proveedor: m.proveedor,
+      cliente: m.cliente ? { id: m.cliente.id, nombre: m.cliente.razonSocial } : null,
       cheque: m.cheque ? { ...m.cheque, fechaPago: aYmd(m.cheque.fechaPago) } : null,
       observaciones: m.observaciones,
       creadoPor: m.creadoPorId ? { id: m.creadoPorId, nombre: nombres.get(m.creadoPorId) ?? null } : null,

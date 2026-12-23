@@ -57,8 +57,10 @@ export class MovimientoCajaDto {
   @Matches(FECHA, { message: 'La fecha no es válida.' })
   fecha?: string;
 
+  /** Sin turno: el de la hora actual. El empleado no lo elige (se toma de la hora). */
+  @IsOptional()
   @IsEnum(TurnoCaja, { message: 'Elegí el turno (mañana o tarde).' })
-  turno: TurnoCaja;
+  turno?: TurnoCaja;
 
   @IsEnum(CategoriaCaja, { message: 'Elegí la categoría.' })
   categoria: CategoriaCaja;
@@ -83,6 +85,13 @@ export class MovimientoCajaDto {
   @ValidateIf((_, v) => v !== null)
   @IsString()
   proveedorId?: string | null;
+
+  /** Obligatorio en repartos: el cliente al que se le entregó. */
+  @IsOptional()
+  @Transform(vacioANull)
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  clienteId?: string | null;
 
   /** Cheque nuevo: en un ingreso, de terceros que queda en cartera; en un egreso, propio. */
   @IsOptional()
@@ -225,4 +234,20 @@ export class ActualizarChequeDto {
   @IsString()
   @MaxLength(500)
   observaciones?: string | null;
+}
+
+/** Alta rápida de un cliente desde un reparto: solo el nombre (queda como consumidor final). */
+export class ClienteRapidoDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Falta el nombre.' })
+  @MaxLength(200)
+  nombre: string;
+}
+
+/** Configuración de la caja de la empresa. */
+export class ConfiguracionCajaDto {
+  /** Desde qué hora (de Argentina) es turno tarde, "HH:MM". */
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'La hora no es válida (por ejemplo, 14:00).' })
+  horaTurnoTarde: string;
 }

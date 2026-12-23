@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { MovimientoProveedor } from '@prisma/client';
+import type { MovimientoProveedor, Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { calcularCuentaProveedor, sumarPorMoneda, type MovimientoCalculado } from './domain/cuenta-proveedor';
 import type { MovimientoProveedorDto } from './dto/cuenta-proveedor.dto';
@@ -13,6 +13,17 @@ function deYmd(ymd: string, campo: string): Date {
   const d = new Date(`${ymd}T00:00:00.000Z`);
   if (Number.isNaN(d.getTime()) || aYmd(d) !== ymd) throw new BadRequestException(`${campo} no es una fecha válida.`);
   return d;
+}
+
+const DESDE_CAJA = 'Este pago se cargó en la caja: cambialo o borralo desde ahí.';
+
+/** Un pago a proveedor cargado en la caja, tal como pasa a la cuenta corriente. */
+export interface PagoDeCaja {
+  proveedorId: string;
+  importe: string;
+  fecha: Date;
+  concepto: string | null;
+  creadoPorId: string | null;
 }
 
 const ORDEN = [{ fecha: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -108,6 +119,7 @@ export class CuentaProveedoresService {
           fecha: aYmd(m.fecha),
           fechaVencimiento: aYmd(m.fechaVencimiento),
           observaciones: m.observaciones,
+          desdeCaja: m.movimientoCajaId !== null,
           pendiente: pendiente.toFixed(2),
           saldo: saldo.toFixed(2),
           vencido,
@@ -123,15 +135,37 @@ export class CuentaProveedoresService {
   }
 
   async actualizar(tenantId: string, id: string, dto: MovimientoProveedorDto) {
+    await this.noDesdeCaja(tenantId, id);
     const { count } = await this.prisma.movimientoProveedor.updateMany({ where: { tenantId, id }, data: this.datos(dto) });
     if (!count) throw new NotFoundException('No encontramos ese movimiento.');
     return { id };
   }
 
   async eliminar(tenantId: string, id: string) {
+    await this.noDesdeCaja(tenantId, id);
     const { count } = await this.prisma.movimientoProveedor.deleteMany({ where: { tenantId, id } });
     if (!count) throw new NotFoundException('No encontramos ese movimiento.');
     return { id };
+  }
+
+  /**
+   * Deja la cuenta del proveedor igual a la caja: un pago a proveedor de la caja es un pago en su cuenta
+   * (en pesos). Con `pago` null (el movimiento dejó de ser un pago a proveedor) lo saca. Lo llama la caja
+   * dentro de su transacción; si se borra el movimiento de caja, la base borra el pago sola.
+   */
+  async sincronizarPagoDeCaja(tx: Prisma.TransactionClient, tenantId: string, movimientoCajaId: string, pago: PagoDeCaja | null) {
+    if (!pago) {
+      await tx.movimientoProveedor.deleteMany({ where: { tenantId, movimientoCajaId } });
+      return;
+    }
+    const datos = { proveedorId: pago.proveedorId, importe: pago.importe, fecha: pago.fecha, concepto: pago.concepto?.trim() || 'Pago desde la caja' };
+    const { count } = await tx.movimientoProveedor.updateMany({ where: { tenantId, movimientoCajaId }, data: datos });
+    if (!count) await tx.movimientoProveedor.create({ data: { tenantId, tipo: 'PAGO', moneda: 'ARS', movimientoCajaId, creadoPorId: pago.creadoPorId, ...datos } });
+  }
+
+  private async noDesdeCaja(tenantId: string, id: string) {
+    const m = await this.prisma.movimientoProveedor.findUnique({ where: { tenantId_id: { tenantId, id } }, select: { movimientoCajaId: true } });
+    if (m?.movimientoCajaId) throw new BadRequestException(DESDE_CAJA);
   }
 
   private async proveedor(tenantId: string, id: string) {

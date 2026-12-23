@@ -2,11 +2,12 @@ import Decimal from 'decimal.js';
 
 export type Turno = 'MANANA' | 'TARDE';
 export type TipoMovimiento = 'INGRESO' | 'EGRESO';
-export type Categoria = 'MOSTRADOR' | 'TRANSFERENCIA' | 'REPARTO' | 'GASTO' | 'PAGO_PROVEEDOR';
+/** TRANSFERENCIA está en desuso (es MOSTRADOR con medio TRANSFERENCIA): sigue en la base pero no se acepta. */
+export type Categoria = 'MOSTRADOR' | 'TRANSFERENCIA' | 'REPARTO' | 'OTRO' | 'GASTO' | 'PAGO_PROVEEDOR';
 export type Medio = 'EFECTIVO' | 'TRANSFERENCIA' | 'CHEQUE' | 'OTRO';
 
 export const TURNOS: Turno[] = ['MANANA', 'TARDE'];
-export const CATEGORIAS_INGRESO: Categoria[] = ['MOSTRADOR', 'TRANSFERENCIA', 'REPARTO'];
+export const CATEGORIAS_INGRESO: Categoria[] = ['MOSTRADOR', 'REPARTO', 'OTRO'];
 export const CATEGORIAS_EGRESO: Categoria[] = ['GASTO', 'PAGO_PROVEEDOR'];
 export const MEDIOS: Medio[] = ['EFECTIVO', 'TRANSFERENCIA', 'CHEQUE', 'OTRO'];
 
@@ -21,6 +22,20 @@ const ZONA = 'America/Argentina/Buenos_Aires';
 export function hoyYmd(ahora: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(ahora);
 }
+
+/** Minutos desde las 0 (hora de Argentina) en que arranca el turno tarde, si la empresa no configuró otro: las 14. */
+export const INICIO_TURNO_TARDE = 14 * 60;
+
+/** Turno que corresponde a este momento en Argentina: antes del inicio del turno tarde, mañana. */
+export function turnoAhora(ahora: Date = new Date(), inicioTarde: number = INICIO_TURNO_TARDE): Turno {
+  const partes = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ahora);
+  const valor = (tipo: 'hour' | 'minute') => Number(partes.find((p) => p.type === tipo)?.value ?? 0);
+  return valor('hour') * 60 + valor('minute') < inicioTarde ? 'MANANA' : 'TARDE';
+}
+
+/** "14:30" ↔ 870 minutos. */
+export const aMinutos = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+export const aHora = (minutos: number) => `${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`;
 
 export const aYmd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -37,16 +52,18 @@ export function sumarDias(ymd: string, dias: number): string {
 }
 
 /** Lo que un movimiento tiene que cumplir según su tipo, categoría y medio. Devuelve el error o null. */
-export function validarMovimiento(m: { tipo: TipoMovimiento; categoria: Categoria; medio: Medio; proveedorId?: string | null; conCheque: boolean }): string | null {
+export function validarMovimiento(m: { tipo: TipoMovimiento; categoria: Categoria; medio: Medio; proveedorId?: string | null; clienteId?: string | null; concepto?: string | null; conCheque: boolean }): string | null {
   const categorias = m.tipo === 'INGRESO' ? CATEGORIAS_INGRESO : CATEGORIAS_EGRESO;
   if (!categorias.includes(m.categoria)) {
-    return m.tipo === 'INGRESO' ? 'Un ingreso es de mostrador, transferencia o reparto.' : 'Un egreso es un gasto o un pago a proveedor.';
+    return m.tipo === 'INGRESO' ? 'Un ingreso es de mostrador, de reparto u otro.' : 'Un egreso es un gasto o un pago a proveedor.';
   }
-  if (m.categoria === 'TRANSFERENCIA' && m.medio !== 'TRANSFERENCIA') return 'Un ingreso por transferencia tiene que tener medio transferencia.';
   if (m.categoria === 'PAGO_PROVEEDOR' && !m.proveedorId) return 'Elegí a qué proveedor se le pagó.';
   if (m.tipo === 'INGRESO' && m.proveedorId) return 'Un ingreso no lleva proveedor.';
+  if (m.categoria === 'REPARTO' && !m.clienteId) return 'Elegí a quién se le entregó.';
+  if (m.categoria !== 'REPARTO' && m.clienteId) return 'Solo los repartos llevan a quién se le entregó.';
   if (m.medio === 'CHEQUE' && !m.conCheque) return 'Faltan los datos del cheque.';
   if (m.medio !== 'CHEQUE' && m.conCheque) return 'Solo los movimientos con medio cheque llevan cheque.';
+  if (!m.concepto?.trim()) return m.tipo === 'INGRESO' ? 'Escribí el detalle: qué se vendió o de qué es la plata.' : 'Escribí el detalle: en qué se fue la plata.';
   return null;
 }
 
@@ -65,7 +82,9 @@ export interface ResumenCaja {
   ingresos: string;
   egresos: string;
   saldo: string;
-  ingresosPorCategoria: PorClave<'MOSTRADOR' | 'TRANSFERENCIA' | 'REPARTO'>;
+  ingresosPorCategoria: PorClave<'MOSTRADOR' | 'REPARTO' | 'OTRO'>;
+  /** Cómo entró lo que entró (solo ingresos): efectivo, transferencias, cheques… */
+  ingresosPorMedio: PorClave<Medio>;
   egresosPorCategoria: PorClave<'GASTO' | 'PAGO_PROVEEDOR'>;
   porTurno: Record<Turno, { ingresos: string; egresos: string; saldo: string }>;
   /** Neto por medio (ingresos menos egresos): lo que tendría que haber en efectivo, en cheques, etc. */
@@ -80,7 +99,8 @@ const fijo = (d: Decimal) => d.toFixed(2);
 export function resumirCaja(movimientos: MovimientoParaResumen[]): ResumenCaja {
   let ingresos = cero();
   let egresos = cero();
-  const ingCat = { MOSTRADOR: cero(), TRANSFERENCIA: cero(), REPARTO: cero() };
+  const ingCat = { MOSTRADOR: cero(), REPARTO: cero(), OTRO: cero() };
+  const ingMedio = { EFECTIVO: cero(), TRANSFERENCIA: cero(), CHEQUE: cero(), OTRO: cero() };
   const egrCat = { GASTO: cero(), PAGO_PROVEEDOR: cero() };
   const turnos = { MANANA: { ingresos: cero(), egresos: cero() }, TARDE: { ingresos: cero(), egresos: cero() } };
   const medios = { EFECTIVO: cero(), TRANSFERENCIA: cero(), CHEQUE: cero(), OTRO: cero() };
@@ -99,6 +119,7 @@ export function resumirCaja(movimientos: MovimientoParaResumen[]): ResumenCaja {
       if (m.categoria in ingCat) ingCat[m.categoria as keyof typeof ingCat] = ingCat[m.categoria as keyof typeof ingCat].plus(importe);
       turnos[m.turno].ingresos = turnos[m.turno].ingresos.plus(importe);
       medios[m.medio] = medios[m.medio].plus(importe);
+      ingMedio[m.medio] = ingMedio[m.medio].plus(importe);
       dia.ingresos = dia.ingresos.plus(importe);
       dia.porTurno[m.turno].ingresos = dia.porTurno[m.turno].ingresos.plus(importe);
     } else {
@@ -116,7 +137,8 @@ export function resumirCaja(movimientos: MovimientoParaResumen[]): ResumenCaja {
     ingresos: fijo(ingresos),
     egresos: fijo(egresos),
     saldo: fijo(ingresos.minus(egresos)),
-    ingresosPorCategoria: { MOSTRADOR: fijo(ingCat.MOSTRADOR), TRANSFERENCIA: fijo(ingCat.TRANSFERENCIA), REPARTO: fijo(ingCat.REPARTO) },
+    ingresosPorCategoria: { MOSTRADOR: fijo(ingCat.MOSTRADOR), REPARTO: fijo(ingCat.REPARTO), OTRO: fijo(ingCat.OTRO) },
+    ingresosPorMedio: { EFECTIVO: fijo(ingMedio.EFECTIVO), TRANSFERENCIA: fijo(ingMedio.TRANSFERENCIA), CHEQUE: fijo(ingMedio.CHEQUE), OTRO: fijo(ingMedio.OTRO) },
     egresosPorCategoria: { GASTO: fijo(egrCat.GASTO), PAGO_PROVEEDOR: fijo(egrCat.PAGO_PROVEEDOR) },
     porTurno: {
       MANANA: { ...turno(turnos.MANANA), saldo: fijo(turnos.MANANA.ingresos.minus(turnos.MANANA.egresos)) },

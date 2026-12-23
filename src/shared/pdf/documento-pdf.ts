@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs';
 import PDFDocument from 'pdfkit';
 import { COLORES_PDF, dibujarGeneradoCon, FUENTE, registrarFuentes } from './marca-pdf';
 
@@ -91,8 +92,18 @@ export class DocumentoPdf {
       const imagen = (this.doc as unknown as { openImage(b: Buffer): { width: number; height: number; orientation?: number } }).openImage(this.estilo.logo);
       const girada = (imagen.orientation ?? 1) > 4;
       const [ancho, alto] = girada ? [imagen.height, imagen.width] : [imagen.width, imagen.height];
-      this.doc.image(this.estilo.logo, M, this.y, { fit: [LOGO.ancho, LOGO.alto] });
-      return this.y + alto * Math.min(LOGO.ancho / ancho, LOGO.alto / alto);
+      // Muchos logos vienen con mucho margen vacío alrededor y salían chiquitos: se dibuja solo el dibujo.
+      const r = girada ? null : recorteLogo(this.estilo.logo);
+      if (!r) {
+        this.doc.image(this.estilo.logo, M, this.y, { fit: [LOGO.ancho, LOGO.alto] });
+        return this.y + alto * Math.min(LOGO.ancho / ancho, LOGO.alto / alto);
+      }
+      const escala = Math.min(LOGO.ancho / r.ancho, LOGO.alto / r.alto);
+      this.doc.save();
+      this.doc.rect(M, this.y, r.ancho * escala, r.alto * escala).clip();
+      this.doc.image(this.estilo.logo, M - r.x * escala, this.y - r.y * escala, { width: ancho * escala, height: alto * escala });
+      this.doc.restore();
+      return this.y + r.alto * escala;
     } catch {
       return null; // logo ilegible: se omite
     }
@@ -319,4 +330,40 @@ export class DocumentoPdf {
     d.end();
     return this.fin;
   }
+}
+
+/**
+ * La parte con dibujo de un logo PNG, sin el margen transparente o blanco de alrededor. `null` si no es
+ * PNG, no se puede leer o no tiene margen que valga la pena sacar.
+ */
+export function recorteLogo(logo: Buffer): { x: number; y: number; ancho: number; alto: number } | null {
+  if (logo.length < 8 || logo.readUInt32BE(0) !== 0x89504e47) return null;
+  let png: PNG;
+  try {
+    png = PNG.sync.read(logo);
+  } catch {
+    return null;
+  }
+  const { width, height, data } = png;
+  let x0 = width;
+  let y0 = height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const vacio = data[i + 3] < 16 || (data[i] > 245 && data[i + 1] > 245 && data[i + 2] > 245);
+      if (vacio) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return null; // todo vacío
+  const ancho = x1 - x0 + 1;
+  const alto = y1 - y0 + 1;
+  // Si el margen es mínimo, se dibuja como está.
+  if (ancho * alto > width * height * 0.9) return null;
+  return { x: x0, y: y0, ancho, alto };
 }

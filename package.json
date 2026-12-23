@@ -32,6 +32,7 @@
   },
   "dependencies": {
     "@afipsdk/afip.js": "^1.2.3",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@nestjs/common": "^11.2.6",
     "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.2.6",
@@ -50,6 +51,7 @@
     "exceljs": "^4.4.0",
     "nodemailer": "10.4.0",
     "pdfkit": "^0.18.0",
+    "pngjs": "^5.0.0",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
@@ -66,6 +68,7 @@
     "@types/node": "^22.13.9",
     "@types/nodemailer": "^6.4.24",
     "@types/pdfkit": "^0.17.6",
+    "@types/pngjs": "^6.0.5",
     "@types/qrcode": "^1.5.6",
     "dependency-cruiser": "^16.10.4",
     "eslint": "^9.21.0",

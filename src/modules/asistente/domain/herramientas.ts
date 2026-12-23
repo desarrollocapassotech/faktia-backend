@@ -18,6 +18,9 @@ export const PANTALLAS: Record<string, { texto: string; ruta: string; modulo?: M
   nuevo_recibo: { texto: 'Nuevo recibo', ruta: '/comprobantes/nuevo?tipo=recibo', modulo: 'recibos' },
   clientes: { texto: 'Ver clientes', ruta: '/clientes' },
   nuevo_cliente: { texto: 'Nuevo cliente', ruta: '/clientes/nuevo' },
+  caja_del_dia: { texto: 'Ir a la caja', ruta: '/caja', modulo: 'caja' },
+  resumen_de_caja: { texto: 'Ver resumen de caja', ruta: '/caja/resumen', modulo: 'caja' },
+  cheques: { texto: 'Ver cheques', ruta: '/caja/cheques', modulo: 'caja' },
   configuracion: { texto: 'Ir a Configuración', ruta: '/configuracion' },
   notificaciones: { texto: 'Ver notificaciones', ruta: '/configuracion?tab=notificaciones', modulo: 'cuenta-corriente' },
 };
@@ -28,6 +31,9 @@ export interface Herramienta {
   description: string;
   parameters: { type: 'object'; properties: Record<string, { type: string; description?: string; enum?: string[] }>; required?: string[] };
 }
+
+export const PERIODOS_CAJA = ['hoy', 'ayer', 'esta_semana', 'este_mes', 'mes_pasado'] as const;
+export const ENFOQUES_CAJA = ['todo', 'en_que_se_fue', 'de_donde_entro', 'proveedores', 'repartos'] as const;
 
 const NOMBRE = { type: 'string', description: 'Nombre o parte del nombre, tal como está escrito (las marcas NOMBRE_1 se copian igual).' };
 const VENCIDO = { type: 'boolean', description: 'true si pregunta por lo atrasado o vencido.' };
@@ -88,6 +94,25 @@ const TODAS: Array<{ modulos: ModuloFaktia[]; h: Omit<Herramienta, 'type'> }> = 
       name: 'buscar_materiales',
       description: 'Precio de un material del catálogo.',
       parameters: { type: 'object', properties: { material: { type: 'string', description: 'Qué material. Por ejemplo: caño 40x40.' } }, required: ['material'] },
+    },
+  },
+  {
+    modulos: ['caja'],
+    h: {
+      name: 'resumen_de_caja',
+      description:
+        'La plata de la caja en un período: cuánto entró y salió, en qué se va, se gasta o se pierde más plata (gastos, pagos a proveedores), de dónde entró (mostrador, repartos), a qué proveedor se le pagó más o qué se le entregó a cada cliente de reparto.',
+      parameters: {
+        type: 'object',
+        properties: {
+          periodo: { type: 'string', enum: [...PERIODOS_CAJA], description: 'Si no dice, este_mes.' },
+          enfoque: {
+            type: 'string',
+            enum: [...ENFOQUES_CAJA],
+            description: 'en_que_se_fue: salidas o gastos; de_donde_entro: entradas o ventas; proveedores: pagos a proveedores; repartos: lo entregado por cliente; todo: el resto.',
+          },
+        },
+      },
     },
   },
   {
@@ -168,6 +193,9 @@ const PALABRAS: Array<[string, RegExp]> = [
   ['cuenta_de_clientes', /cuenta corriente/i],
   ['nuevo_cliente', /(nuevo|cargar|agregar) (un )?cliente/i],
   ['clientes', /cliente/i],
+  ['resumen_de_caja', /resumen de (la )?caja/i],
+  ['cheques', /cheque/i],
+  ['caja_del_dia', /\bcaja\b/i],
   ['nueva_obra', /(nueva|crear|cargar) (una )?(obra|trabajo|proyecto)/i],
   ['obras', /\bobras?\b|\bproyectos?\b|trabajos/i],
 ];
@@ -185,6 +213,22 @@ export function pantallaNombrada(pregunta: string, respuesta: string, modulos: s
     if (hallada) return hallada[0];
   }
   return null;
+}
+
+/** Con qué datos puede ayudar, según los módulos: lo que se nombra en las instrucciones y lo que se ofrece. */
+/** Los módulos que arman PDF o documentos. */
+const DOCUMENTOS: ModuloFaktia[] = ['comprobantes', 'recibos', 'recibos-pago', 'presupuestos', 'materiales'];
+
+function datosDisponibles(tiene: (m: ModuloFaktia) => boolean, plural: string): string[] {
+  return [
+    tiene('caja') ? 'la plata de la caja (lo que entró, lo que salió y en qué se fue)' : '',
+    tiene('cuenta-corriente') ? 'lo que te deben' : '',
+    tiene('cuenta-corriente') && tiene('materiales') ? 'lo que les debés a los proveedores' : '',
+    tiene('proyectos') ? `las ${plural.toLowerCase()}` : '',
+    tiene('presupuestos') ? 'los presupuestos' : '',
+    tiene('materiales') ? 'los precios de los materiales' : '',
+    'los datos de tus clientes',
+  ].filter(Boolean);
 }
 
 /** Qué es cada parte, sacado de las guías, para explicarla cuando preguntan "para qué sirve". */
@@ -212,8 +256,21 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
     tiene('cuenta-corriente') && tiene('materiales')
       ? '- Cuenta corriente, pestaña Proveedores: lo que les debés a tus proveedores. Se elige uno y se toca "Cargar compra" o "Registrar pago"; el pago se descuenta de la compra más vieja.'
       : '',
+    tiene('caja')
+      ? '- Caja: lo que entra y sale cada día, separado en turno mañana y tarde según la hora. Ingresos: mostrador, repartos (a qué cliente se le entregó) u otro; egresos: gastos y pagos a proveedores (el pago queda en la cuenta del proveedor). Se paga en efectivo, transferencia o cheque. El Resumen muestra un período (de dónde entró, en qué se fue, día por día) y se baja en Excel o PDF. Cheques: los que tenés para cobrar y los que entregaste.'
+      : '',
     '- Clientes: los datos de cada cliente (CUIT o DNI, correo, domicilio, días para pagar). Se cargan una vez y después se eligen de una lista. Con el CUIT, "Buscar en padrón" completa los datos solo.',
-    '- Configuración: el logo, los colores y el texto de tus PDF; Preferencias (cómo le decís a cada trabajo, cuántos días valen los presupuestos)' + (tiene('cuenta-corriente') ? '; Notificaciones (correos que avisan los vencimientos, a quién le llegan, y el botón "Mandarme una prueba" para recibir un correo de prueba)' : '') + '.',
+    '- Configuración: ' +
+      [
+        'los datos de tu empresa',
+        DOCUMENTOS.some(tiene) ? 'el logo, los colores y el texto de tus PDF' : tiene('caja') ? 'el logo (sale en el PDF del resumen de caja)' : '',
+        tiene('proyectos') || tiene('presupuestos') ? 'Preferencias (cómo le decís a cada trabajo, cuántos días valen los presupuestos)' : '',
+        tiene('cuenta-corriente') ? 'Notificaciones (correos que avisan los vencimientos, a quién le llegan, y el botón "Mandarme una prueba" para recibir un correo de prueba)' : '',
+        tiene('caja') ? 'Caja (desde qué hora es turno tarde)' : '',
+      ]
+        .filter(Boolean)
+        .join('; ') +
+      '.',
   ];
 }
 
@@ -222,16 +279,19 @@ export function instrucciones(modulos: string[], etiqueta: string, etiquetaPlura
   return [
     'Sos el asistente de Faktia, un sistema de gestión para empresas chicas de Argentina. Lo usa gente que no está acostumbrada a los sistemas.',
     'Hablá en español rioplatense, con voseo, en una a tres frases cortas. Sin emojis, sin formato markdown y sin palabras técnicas.',
-    `Los trabajos se llaman "${etiqueta}" y "${etiquetaPlural}".`,
-    'Para datos de la empresa (deudas, trabajos, presupuestos, precios, clientes) o para hacer algo, llamá siempre a una función. Nunca inventes datos, nombres ni importes.',
+    tiene('proyectos') || tiene('presupuestos') ? `Los trabajos se llaman "${etiqueta}" y "${etiquetaPlural}".` : '',
+    `Para datos de la empresa (${datosDisponibles(tiene, etiquetaPlural).join(', ')}) o para hacer algo, llamá siempre a una función. Nunca inventes datos, nombres ni importes.`,
+    tiene('caja')
+      ? 'Toda pregunta sobre plata que entra, sale, se gasta, se va o se pierde, ventas, gastos, pagos a proveedores o repartos es de la caja: llamá a resumen_de_caja (en qué se va o se pierde la plata = enfoque en_que_se_fue).'
+      : '',
     'Las palabras como NOMBRE_1 son nombres tapados por privacidad: copialas igual, sin comentarlas.',
     'Si pregunta qué es algo, para qué sirve o cómo se hace, explicalo con tus palabras usando solo lo que sigue, y llamá a abrir_pantalla con esa explicación en "explicacion" para que tenga el botón a mano. Nunca contestes solo con el botón.',
     'Si la pregunta es corta o dice "eso", "un ejemplo", "para qué sirve", "y cómo", se refiere a lo último de lo que se habló: fijate en la charla de recién y seguí con ese tema, sin cambiar de tema ni repetir lo que ya dijiste.',
-    'Si pide un ejemplo, inventá uno concreto y corto de cómo se usa eso en el día a día (por ejemplo, un listado de materiales para un portón: 8 caños de 40x40, 2 bisagras y una cerradura). Sin nombres de personas ni importes reales.',
+    `Si pide un ejemplo, inventá uno concreto y corto de cómo se usa eso en el día a día${tiene('materiales') ? ' (por ejemplo, un listado de materiales para un portón: 8 caños de 40x40, 2 bisagras y una cerradura)' : ''}. Sin nombres de personas ni importes reales.`,
     'Si pide ir a algún lado, un botón, un link o "llevame", llamá siempre a abrir_pantalla. Nunca digas que le das un botón sin llamarla.',
     'Lo que tiene Faktia:',
     ...partes(tiene, etiqueta, etiquetaPlural),
-    'Si no sabés o no tiene que ver con Faktia, decilo en una frase y contá en qué podés ayudar. No podés borrar, anular ni guardar nada.',
+    `Si no sabés o no tiene que ver con Faktia, decilo en una frase y contá en qué podés ayudar: solo con ${datosDisponibles(tiene, etiquetaPlural).join(', ')}. Nunca ofrezcas ni nombres partes que no están en la lista de arriba. No podés borrar, anular ni guardar nada.`,
   ]
     .filter(Boolean)
     .join('\n');

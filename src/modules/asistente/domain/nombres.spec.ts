@@ -1,4 +1,4 @@
-import { contexto, herramientasDe, pantallaNombrada, pantallasDe, temaValido } from './herramientas';
+import { contexto, herramientasDe, instrucciones, pantallaNombrada, pantallasDe, temaValido } from './herramientas';
 import { coincide, mostrar, ocultar } from './nombres';
 import { leerInteraccion } from '../gemini.client';
 
@@ -47,6 +47,14 @@ describe('herramientas', () => {
     expect(herramientasDe(['cuenta-corriente']).map((h) => h.name)).not.toContain('deudas_a_proveedores');
     expect(pantallasDe(['presupuestos'])).not.toContain('nueva_factura');
     expect(pantallasDe(['recibos'])).toContain('nuevo_recibo');
+    expect(herramientasDe(['caja']).map((h) => h.name)).toContain('resumen_de_caja');
+    expect(herramientasDe(['presupuestos']).map((h) => h.name)).not.toContain('resumen_de_caja');
+    expect(pantallasDe(['caja'])).toEqual(expect.arrayContaining(['caja_del_dia', 'resumen_de_caja', 'cheques']));
+    expect(pantallasDe([])).not.toContain('caja_del_dia');
+    // Solo caja: no nombra ni ofrece partes que la empresa no tiene.
+    const soloCaja = instrucciones(['caja'], 'Proyecto', 'Proyectos');
+    expect(soloCaja).toContain('resumen_de_caja');
+    expect(soloCaja).not.toMatch(/presupuesto|Proyecto|materiales|te deben/i);
     expect(pantallasDe(['recibos', 'proyectos'])).not.toContain('nuevo_recibo');
   });
 });
