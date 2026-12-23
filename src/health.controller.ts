@@ -1,15 +1,12 @@
 import { Controller, Get } from '@nestjs/common';
 import { Public } from './modules/auth';
-import { PrismaService } from './shared/prisma/prisma.service';
 
 @Controller('health')
 export class HealthController {
-  constructor(private readonly prisma: PrismaService) {}
-
+  /** No consulta la base a propósito: Render llama cada pocos segundos y Neon no se suspendería nunca. */
   @Public()
   @Get()
-  async check() {
-    await this.prisma.$queryRaw`SELECT 1`;
+  check() {
     return { status: 'ok' };
   }
 }

@@ -13,6 +13,7 @@ import { createHash } from 'crypto';
 import Decimal from 'decimal.js';
 import { EVENTOS, type EventoComprobante } from '../../shared/eventos/eventos';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import { RevisionProgramada } from '../../shared/util/revision-programada';
 import { ARCA_GATEWAY, ArcaError, type ArcaGateway, type CredencialesArca, type SolicitudCae } from '../arca';
 import type { AuthContext } from '../auth';
 import { ItemsFacturablesService } from '../importaciones';
@@ -57,6 +58,7 @@ export interface ReceptorSnapshot {
 @Injectable()
 export class EmisionService {
   private readonly logger = new Logger(EmisionService.name);
+  private readonly revision = new RevisionProgramada();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -105,6 +107,7 @@ export class EmisionService {
         },
       });
       if (!count) throw new ConflictException('El comprobante cambió desde que lo abriste. Recargalo antes de emitir.');
+      this.revision.avisar(); // desde acá el cron vigila esta emisión hasta que termine
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new UnprocessableEntityException('Esa clave de idempotencia ya se usó para otro comprobante.');
@@ -313,7 +316,8 @@ export class EmisionService {
             errorDetalle: arcaErr.detalle ?? null,
           },
     });
-    if (!incierto) await this.avisarRechazo(tenantId, id);
+    if (incierto) this.revision.avisar();
+    else await this.avisarRechazo(tenantId, id);
   }
 
   // ── Verificación de emisiones inciertas ─────────────────────────────────
@@ -373,6 +377,21 @@ export class EmisionService {
 
   @Cron(CronExpression.EVERY_MINUTE)
   async recuperarEmisiones() {
+    if (!this.revision.empezar()) return; // sin emisiones en curso no se toca la base
+    try {
+      await this.recuperarPendientes();
+      const enCurso = await this.prisma.comprobante.findFirst({
+        where: { estado: { in: ['EMITIENDO', 'PENDIENTE_VERIFICACION'] } },
+        select: { id: true },
+      });
+      if (enCurso) this.revision.avisar(); // sigue en la próxima corrida
+    } catch (err) {
+      this.revision.avisar();
+      throw err;
+    }
+  }
+
+  private async recuperarPendientes() {
     const limite = new Date(Date.now() - EMITIENDO_MAX_MS);
     // EMITIENDO colgado (el proceso murió a mitad de camino).
     const colgados = await this.prisma.comprobante.findMany({

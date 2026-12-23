@@ -37,7 +37,7 @@ Volver a correr `crear-usuario` con un email existente le asigna la contraseña 
 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | `/api/health` | pública | Estado del servidor y de la base |
+| GET | `/api/health` | pública | Estado del servidor (no consulta la base, para que Neon se pueda suspender) |
 | POST | `/api/auth/login` | pública (5 intentos/min por IP) | `{ email, password, tenantSlug? }` → `{ accessToken, usuario, tenant }`. `409` con `tenants[]` si el email existe en varias empresas |
 | POST | `/api/auth/registro` | pública (10/h por IP) | `{ nombreEmpresa, email, password }` → crea empresa y usuario, devuelve la sesión |
 | GET | `/api/auth/me` | Bearer | Usuario (con `tienePassword`) y tenant de la sesión |

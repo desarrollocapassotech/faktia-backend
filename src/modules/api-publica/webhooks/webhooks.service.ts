@@ -8,6 +8,7 @@ import { lookup } from 'dns/promises';
 import { cifrar, descifrar } from '../../../shared/crypto/cifrado';
 import { EVENTOS, NOMBRES_EVENTOS, type EventoComprobante, type EventoImportacion } from '../../../shared/eventos/eventos';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
+import { RevisionProgramada } from '../../../shared/util/revision-programada';
 import { ComprobantesService } from '../../comprobantes';
 import { ImportacionesService, ItemsFacturablesService } from '../../importaciones';
 import { comprobantePublico, importacionPublica, type ComprobanteInterno } from '../representaciones';
@@ -35,6 +36,7 @@ export interface ResultadoEnvio {
 export class WebhooksService {
   private readonly logger = new Logger(WebhooksService.name);
   private readonly produccion: boolean;
+  private readonly revision = new RevisionProgramada();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -199,6 +201,7 @@ export class WebhooksService {
       })),
       skipDuplicates: true, // mismo evento dos veces (reintento del emisor) = una sola entrega
     });
+    this.revision.avisar();
     return count;
   }
 
@@ -206,6 +209,16 @@ export class WebhooksService {
 
   @Cron(CronExpression.EVERY_30_SECONDS)
   async procesarPendientes() {
+    if (!this.revision.empezar()) return; // sin entregas pendientes no se toca la base
+    try {
+      await this.entregarPendientes();
+    } catch (err) {
+      this.revision.avisar(Date.now() + 60_000); // falló la base: no esperar a la revisión de cada hora
+      throw err;
+    }
+  }
+
+  private async entregarPendientes() {
     const pendientes = await this.prisma.webhookEntrega.findMany({
       where: { estado: 'PENDIENTE', proximoIntento: { lte: new Date() } },
       select: { id: true },
@@ -215,6 +228,12 @@ export class WebhooksService {
     for (const p of pendientes) {
       await this.entregarUna(p.id).catch((err) => this.logger.error(`Webhook ${p.id}: ${(err as Error).message}`));
     }
+    const siguiente = await this.prisma.webhookEntrega.findFirst({
+      where: { estado: 'PENDIENTE' },
+      select: { proximoIntento: true },
+      orderBy: { proximoIntento: 'asc' },
+    });
+    if (siguiente) this.revision.avisar(siguiente.proximoIntento);
   }
 
   async entregarUna(entregaId: string): Promise<ResultadoEnvio> {
@@ -225,10 +244,12 @@ export class WebhooksService {
     if (!e || e.estado !== 'PENDIENTE') return { ok: e?.estado === 'ENTREGADA', status: e?.ultimoStatus ?? null, error: e?.ultimoError ?? null };
 
     // Reserva: si otro proceso ya la tomó, no se envía dos veces.
+    const reservadaHasta = new Date(Date.now() + RESERVA_MS);
     const { count } = await this.prisma.webhookEntrega.updateMany({
       where: { id: e.id, estado: 'PENDIENTE', proximoIntento: e.proximoIntento },
-      data: { proximoIntento: new Date(Date.now() + RESERVA_MS) },
+      data: { proximoIntento: reservadaHasta },
     });
+    this.revision.avisar(reservadaHasta); // si el envío queda por la mitad, o hay que reintentar, se retoma desde ahí
     if (!count) return { ok: false, status: null, error: 'La entrega ya está en curso.' };
 
     const cuerpo = JSON.stringify({ id: e.eventoId, evento: e.evento, creadoEn: e.createdAt.toISOString(), datos: e.payload });
