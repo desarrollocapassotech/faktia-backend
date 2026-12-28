@@ -81,11 +81,13 @@ export class PresupuestosService {
   // ───────────────────────────── Lectura ─────────────────────────────
 
   /** Pasa a vencido lo que llegó a su fecha sin aceptarse ni rechazarse. */
+  // Una sola sentencia: con updateMany Prisma abre una transacción (BEGIN, UPDATE, COMMIT) y cada vuelta
+  // a la base se nota en el listado.
   private async vencer(tenantId?: string) {
-    await this.prisma.presupuesto.updateMany({
-      where: { ...(tenantId ? { tenantId } : {}), estado: { in: ['BORRADOR', 'ENVIADO'] }, fechaVencimiento: { lt: hoyAr() } },
-      data: { estado: 'VENCIDO' },
-    });
+    await this.prisma.$executeRaw`
+      UPDATE "presupuestos" SET "estado" = 'VENCIDO', "updatedAt" = now()
+      WHERE ${tenantId ? Prisma.sql`"tenantId" = ${tenantId}` : Prisma.sql`TRUE`}
+        AND "estado" IN ('BORRADOR', 'ENVIADO') AND "fechaVencimiento" < ${aYmd(hoyAr())}::date`;
   }
 
   /** Todos los días a la medianoche (además de al consultar). */

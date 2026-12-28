@@ -213,26 +213,29 @@ export class ProyectosService {
   }
 
   async listar(tenantId: string, q: ListarProyectosQuery) {
-    await this.cc.sincronizar(tenantId);
-    const proyectos = await this.prisma.proyecto.findMany({
-      where: {
-        tenantId,
-        ...(q.clienteId ? { clienteId: q.clienteId } : {}),
-        ...(q.estado ? { estado: q.estado } : {}),
-        ...(q.moneda ? { moneda: q.moneda } : {}),
-        ...(q.q?.trim()
-          ? {
-              OR: [
-                { nombre: { contains: q.q.trim(), mode: 'insensitive' } },
-                { ubicacion: { contains: q.q.trim(), mode: 'insensitive' } },
-                { cliente: { razonSocial: { contains: q.q.trim(), mode: 'insensitive' } } },
-              ],
-            }
-          : {}),
-      },
-      include: { cliente: { select: { id: true, razonSocial: true } } },
-      orderBy: [{ estado: 'asc' }, { updatedAt: 'desc' }],
-    });
+    // Los proyectos no dependen de la sincronización: se piden a la vez (cada consulta a la base es una vuelta de red).
+    const [proyectos] = await Promise.all([
+      this.prisma.proyecto.findMany({
+        where: {
+          tenantId,
+          ...(q.clienteId ? { clienteId: q.clienteId } : {}),
+          ...(q.estado ? { estado: q.estado } : {}),
+          ...(q.moneda ? { moneda: q.moneda } : {}),
+          ...(q.q?.trim()
+            ? {
+                OR: [
+                  { nombre: { contains: q.q.trim(), mode: 'insensitive' } },
+                  { ubicacion: { contains: q.q.trim(), mode: 'insensitive' } },
+                  { cliente: { razonSocial: { contains: q.q.trim(), mode: 'insensitive' } } },
+                ],
+              }
+            : {}),
+        },
+        include: { cliente: { select: { id: true, razonSocial: true } } },
+        orderBy: [{ estado: 'asc' }, { updatedAt: 'desc' }],
+      }),
+      this.cc.sincronizar(tenantId),
+    ]);
     const movs = await this.movimientos(tenantId, proyectos.map((p) => p.id));
     return proyectos.map((p) => ({
       ...this.vistaProyecto(p),
@@ -266,8 +269,7 @@ export class ProyectosService {
 
   /** Todo el proyecto: plan con certificaciones, cargos, entregas, saldos y recibos. */
   async obtener(tenantId: string, id: string) {
-    const p = await this.buscar(tenantId, id);
-    await this.cc.sincronizar(tenantId);
+    const [p] = await Promise.all([this.buscar(tenantId, id), this.cc.sincronizar(tenantId)]);
     const [cliente, movs, recibos] = await Promise.all([
       this.clientes.obtener(tenantId, p.clienteId),
       this.movimientos(tenantId, [p.id]),
