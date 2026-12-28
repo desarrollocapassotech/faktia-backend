@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth';
 import { TenantsService } from '../tenants';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { esCuitValido, normalizarCuit } from '../../shared/util/cuit';
+import { detectarMimeImagen } from '../../shared/util/imagen';
 import { subtotalDe, totalesPorMoneda } from './domain/listado';
 import { ordenarPorNombre } from './domain/orden';
 import type { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
@@ -14,9 +15,13 @@ const deYmd = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
 const aYmd = (d: Date) => d.toISOString().slice(0, 10);
 const TX = { timeout: 20_000, maxWait: 10_000 } as const;
 const dec = (v: Prisma.Decimal | null) => (v === null ? null : v.toFixed(2));
+const FOTO_MAX_BYTES = 200 * 1024;
+/** Lo que devuelve un material: con su proveedor y la fecha de la foto (para saber si tiene y refrescarla). */
+const INCLUIR_MATERIAL = { proveedor: { select: { id: true, nombre: true } }, foto: { select: { updatedAt: true } } } as const;
+const conFoto = <T extends { foto: { updatedAt: Date } | null }>({ foto, ...m }: T) => ({ ...m, fotoActualizada: foto?.updatedAt ?? null });
 
 /** Lo que se ve de un listado, guardado o todavía sin guardar (vista previa). */
-type ListadoVisible = Pick<ListadoMateriales, 'id' | 'titulo' | 'fecha' | 'destino' | 'observaciones' | 'precios'> & {
+type ListadoVisible = Pick<ListadoMateriales, 'id' | 'titulo' | 'fecha' | 'destino' | 'observaciones' | 'precios' | 'fotosEnPdf'> & {
   renglones: Array<Omit<RenglonListado, 'tenantId' | 'listadoId'>>;
   proyecto: { id: string; nombre: string } | null;
   presupuesto: { id: string; numero: number } | null;
@@ -125,9 +130,9 @@ export class MaterialesService {
         ...(q.inactivos === 'true' ? {} : { activo: true }),
         ...(texto ? { OR: [{ nombre: { contains: texto, mode: 'insensitive' } }, { categoria: { contains: texto, mode: 'insensitive' } }] } : {}),
       },
-      include: { proveedor: { select: { id: true, nombre: true } } },
+      include: INCLUIR_MATERIAL,
     });
-    return ordenarPorNombre(materiales);
+    return ordenarPorNombre(materiales).map(conFoto);
   }
 
   crearMaterial(tenantId: string, dto: MaterialDto) {
@@ -147,10 +152,10 @@ export class MaterialesService {
             preciosActualizadosEn: dto.precioCosto || dto.precioVenta ? new Date() : null,
             activo: dto.activo ?? true,
           },
-          include: { proveedor: { select: { id: true, nombre: true } } },
+          include: INCLUIR_MATERIAL,
         }),
       'Ya hay un material con ese nombre.',
-    );
+    ).then(conFoto);
   }
 
   /** Si cambia algún precio o moneda, se guarda la fecha de actualización. */
@@ -179,10 +184,10 @@ export class MaterialesService {
             activo: dto.activo,
             ...(cambiaPrecio ? { preciosActualizadosEn: new Date() } : {}),
           },
-          include: { proveedor: { select: { id: true, nombre: true } } },
+          include: INCLUIR_MATERIAL,
         }),
       'Ya hay un material con ese nombre.',
-    );
+    ).then(conFoto);
   }
 
   /** Solo si no está en ningún listado: si no, se desactiva. */
@@ -192,6 +197,36 @@ export class MaterialesService {
     if (m._count.renglones) throw new BadRequestException('El material está en listados: desactivalo en lugar de borrarlo.');
     await this.prisma.material.delete({ where: { tenantId_id: { tenantId, id } } });
     return { id };
+  }
+
+  /** Foto ilustrativa del material (una sola: la nueva reemplaza a la anterior). */
+  async guardarFoto(tenantId: string, id: string, archivo: Buffer | undefined) {
+    const m = await this.prisma.material.findUnique({ where: { tenantId_id: { tenantId, id } }, select: { id: true } });
+    if (!m) throw new NotFoundException('No encontramos ese material.');
+    if (!archivo?.length) throw new BadRequestException('Falta la foto.');
+    if (archivo.length > FOTO_MAX_BYTES) throw new BadRequestException('La foto no puede pesar más de 200 KB.');
+    const mime = detectarMimeImagen(archivo);
+    if (!mime) throw new BadRequestException('La foto tiene que ser PNG o JPG.');
+    const imagen = Uint8Array.from(archivo);
+    const foto = await this.prisma.fotoMaterial.upsert({
+      where: { tenantId_materialId: { tenantId, materialId: id } },
+      create: { tenantId, materialId: id, imagen, mime },
+      update: { imagen, mime },
+      select: { updatedAt: true },
+    });
+    return { id, fotoActualizada: foto.updatedAt };
+  }
+
+  async borrarFoto(tenantId: string, id: string) {
+    const { count } = await this.prisma.fotoMaterial.deleteMany({ where: { tenantId, materialId: id } });
+    if (!count) throw new NotFoundException('Ese material no tiene foto.');
+    return { id, fotoActualizada: null };
+  }
+
+  async foto(tenantId: string, id: string) {
+    const f = await this.prisma.fotoMaterial.findUnique({ where: { tenantId_materialId: { tenantId, materialId: id } } });
+    if (!f) throw new NotFoundException('Ese material no tiene foto.');
+    return { imagen: Buffer.from(f.imagen), mime: f.mime };
   }
 
   // ───────────────────────────── Listados ─────────────────────────────
@@ -230,6 +265,7 @@ export class MaterialesService {
       destino: l.destino,
       observaciones: l.observaciones,
       precios: l.precios,
+      fotosEnPdf: l.fotosEnPdf,
       renglones,
       totales: t.totales.map((x) => ({ moneda: x.moneda, total: x.total.toFixed(2) })),
       renglonesSinPrecio: t.sinPrecio,
@@ -306,6 +342,7 @@ export class MaterialesService {
       destino: dto.destino ?? null,
       observaciones: dto.observaciones ?? null,
       precios: dto.precios,
+      fotosEnPdf: dto.fotosEnPdf, // sin dato: true al crear, sin cambios al editar
     };
   }
 
@@ -373,6 +410,7 @@ export class MaterialesService {
         destino: l.destino,
         observaciones: l.observaciones,
         precios: l.precios,
+        fotosEnPdf: l.fotosEnPdf,
         creadoPorId: auth.usuarioId ?? null,
         renglones: {
           create: l.renglones.map((r) => ({
@@ -415,6 +453,7 @@ export class MaterialesService {
       tenantId,
       this.vista({
         ...datos,
+        fotosEnPdf: datos.fotosEnPdf ?? true,
         id: '',
         proyecto,
         presupuesto,
@@ -431,16 +470,22 @@ export class MaterialesService {
   }
 
   private async armarPdf(tenantId: string, l: ListadoParaPdf) {
-    const [emisor, plantilla, { etiquetaProyecto }] = await Promise.all([
+    const ids = l.fotosEnPdf !== false ? [...new Set(l.renglones.map((r) => r.materialId).filter((x): x is string => Boolean(x)))] : [];
+    const [emisor, plantilla, { etiquetaProyecto }, fotos] = await Promise.all([
       this.tenants.obtenerEmisor(tenantId),
       this.tenants.obtenerPlantilla(tenantId),
       this.tenants.obtenerPreferencias(tenantId),
+      ids.length ? this.prisma.fotoMaterial.findMany({ where: { tenantId, materialId: { in: ids } }, select: { materialId: true, imagen: true } }) : [],
     ]);
+    const porMaterial = new Map(fotos.map((f) => [f.materialId, Buffer.from(f.imagen)]));
     const pdf = await generarPdfListado(
-      l,
+      { ...l, renglones: l.renglones.map((r) => ({ ...r, foto: r.materialId ? (porMaterial.get(r.materialId) ?? null) : null })) },
       {
         nombre: emisor.razonSocial ?? emisor.nombreFantasia,
-        lineas: [emisor.cuit ? `CUIT ${emisor.cuit.slice(0, 2)}-${emisor.cuit.slice(2, 10)}-${emisor.cuit.slice(10)}` : '', emisor.domicilioFiscal ?? '', emisor.telefono ? `Tel. ${emisor.telefono}` : '', emisor.emailContacto ?? ''].filter(Boolean),
+        domicilio: emisor.domicilioFiscal,
+        telefono: emisor.telefono,
+        email: emisor.emailContacto,
+        cuit: emisor.cuit,
       },
       { colorPrimario: plantilla.colorPrimario, logo: plantilla.logo, firmaTexto: plantilla.firmaTexto },
       etiquetaProyecto,

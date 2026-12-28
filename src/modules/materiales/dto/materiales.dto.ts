@@ -216,6 +216,11 @@ export class ListadoDto {
   @IsEnum(PreciosListado)
   precios: PreciosListado;
 
+  /** Fotos de los materiales en el PDF. Sin dato: sí al crear, sin cambios al editar. */
+  @IsOptional()
+  @IsBoolean()
+  fotosEnPdf?: boolean;
+
   @IsArray()
   @ArrayMaxSize(500)
   @ValidateNested({ each: true })

@@ -17,7 +17,7 @@ export async function muestraListado(dir: string, estilo: { colorPrimario: strin
     monedaVenta: m.venta?.[1] ?? null,
     subtotal: null as string | null,
   }));
-  const emisor = { nombre: 'HERMAN ALEXIS NAHUEL', lineas: ['CUIT 20-11111111-2', 'Calle Falsa 123, General Ramírez, Entre Ríos', 'Tel. 343 400-0000'] };
+  const emisor = { nombre: 'HERMAN ALEXIS NAHUEL', cuit: '20111111112', domicilio: 'Calle Falsa 123, General Ramírez, Entre Ríos', telefono: '343 400-0000', email: 'aleherreria@ejemplo.com' };
   for (const precios of ['NINGUNO', 'VENTA'] as const) {
     const filas = renglones.map((r) => ({ ...r, subtotal: subtotalDe(r, precios)?.importe.toFixed(2) ?? null }));
     const listado: ListadoParaPdf = {
