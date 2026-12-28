@@ -13,7 +13,8 @@ export interface Chequeo {
 
 export interface DatosChequeo {
   emisor: { razonSocial: string | null; domicilioFiscal: string | null; inicioActividades: Date | null; cuit: string | null };
-  afipSdkConfigurado: boolean;
+  /** Con qué cuenta de AfipSDK hablaría con ARCA producción: la de la empresa, la del servidor o ninguna. */
+  afipSdk: { origen: 'EMPRESA' | 'SERVIDOR' | null; final?: string | null };
   certificado: { venceEl: Date; alias: string | null } | null;
   puntosVentaProduccion: number[];
   borradoresHomologacion: number;
@@ -48,10 +49,15 @@ export function evaluarChecklist(d: DatosChequeo): Chequeo[] {
     },
     {
       id: 'afipsdk',
-      titulo: 'Servicio de conexión con ARCA',
-      ok: d.afipSdkConfigurado,
+      titulo: 'Cuenta de AfipSDK (conexión con ARCA)',
+      ok: d.afipSdk.origen !== null,
       obligatorio: true,
-      mensaje: d.afipSdkConfigurado ? 'Configurado.' : 'Falta configurar AFIP_SDK_API_KEY en el servidor.',
+      mensaje:
+        d.afipSdk.origen === 'EMPRESA'
+          ? `Usa la clave de la empresa${d.afipSdk.final ? ` (termina en ${d.afipSdk.final})` : ''}.`
+          : d.afipSdk.origen === 'SERVIDOR'
+            ? 'Usa la cuenta de AfipSDK de Faktia.'
+            : 'Falta la clave de AfipSDK de la empresa: cargala en "Cuenta de AfipSDK", más abajo.',
     },
     {
       id: 'certificado',

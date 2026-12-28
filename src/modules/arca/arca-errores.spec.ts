@@ -35,6 +35,21 @@ describe('mapearError', () => {
     expect(mapearError(errorSdk(401, { message: 'Unauthorized' }), true).tipo).toBe('CONFIGURACION');
   });
 
+  it('HTTP 401 con la clave de la empresa → dice dónde revisarla', () => {
+    const r = mapearError(errorSdk(401, { message: 'Unauthorized' }), false, 'EMPRESA');
+    expect(r.tipo).toBe('CONFIGURACION');
+    expect(r.message).toContain('clave de la empresa');
+    expect(r.message).toContain('Activar facturación');
+  });
+
+  it('límite de CUITs del plan → CONFIGURACION, nunca INCIERTO', () => {
+    const err = errorSdk(403, { message: 'Alcanzaste el límite de CUITs que podés usar en este período' });
+    const delServidor = mapearError(err, true, 'SERVIDOR');
+    expect(delServidor.tipo).toBe('CONFIGURACION');
+    expect(delServidor.message).toContain('cuenta propia en AfipSDK');
+    expect(mapearError(errorSdk(429, 'Alcanzaste el limite de CUITs'), true, 'EMPRESA').message).toContain('plan en tu cuenta');
+  });
+
   it('HTTP 400 por certificado → CONFIGURACION con el detalle', () => {
     const r = mapearError(errorSdk(400, { message: 'cms.sign.invalid: cert and key mismatch' }), false);
     expect(r.tipo).toBe('CONFIGURACION');

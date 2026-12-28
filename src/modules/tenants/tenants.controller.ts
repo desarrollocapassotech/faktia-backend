@@ -23,6 +23,7 @@ import {
   ActualizarPuntoVentaDto,
   CargarCertificadoDto,
   CrearPuntoVentaDto,
+  GuardarClaveAfipSdkDto,
 } from './dto/tenants.dto';
 import { PadronEmisorService } from './padron-emisor.service';
 import { TenantsService } from './tenants.service';
@@ -78,7 +79,26 @@ export class TenantsController {
 
   @Get('arca')
   estadoArca(@CurrentAuth() auth: AuthContext) {
-    return this.tenants.estadoArca(auth.tenantId, Boolean(this.config.get('AFIP_SDK_API_KEY')));
+    return this.tenants.estadoArca(auth.tenantId, {
+      clave: this.config.get<string>('AFIP_SDK_API_KEY'),
+      cuitsPermitidos: this.config.get<string>('AFIP_SDK_CUITS_CLAVE_GLOBAL'),
+    });
+  }
+
+  /** Clave de la cuenta de AfipSDK de la empresa. Se guarda cifrada y nunca se devuelve. */
+  @Get('afip-sdk')
+  claveAfipSdk(@CurrentAuth() auth: AuthContext) {
+    return this.tenants.estadoClaveAfipSdk(auth.tenantId);
+  }
+
+  @Put('afip-sdk')
+  guardarClaveAfipSdk(@CurrentAuth() auth: AuthContext, @Body() dto: GuardarClaveAfipSdkDto) {
+    return this.tenants.guardarClaveAfipSdk(auth.tenantId, dto.clave);
+  }
+
+  @Delete('afip-sdk')
+  borrarClaveAfipSdk(@CurrentAuth() auth: AuthContext) {
+    return this.tenants.borrarClaveAfipSdk(auth.tenantId);
   }
 
   @Get('puntos-venta')

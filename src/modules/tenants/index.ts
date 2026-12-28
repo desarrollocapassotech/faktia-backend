@@ -7,6 +7,7 @@ export {
   type PlantillaPdfDatos,
   type PreferenciasEmpresa,
   type EmpresaAdmin,
+  type EstadoClaveAfipSdk,
 } from './tenants.service';
 export { CredencialesArcaProvider } from './credenciales-arca.provider';
 export { TarifasService, type TarifaVigente } from './tarifas.service';

@@ -130,6 +130,11 @@ model Tenant {
   camposDeArca           String[]      @default([])
   padronVerificadoEn     DateTime?
   ambienteArca           AmbienteArca  @default(HOMOLOGACION)
+  // Clave (access token) de la cuenta de AfipSDK de la empresa, cifrada como los certificados. Sin ella se
+  // usa la del servidor (AFIP_SDK_API_KEY) cuando corresponde. Al navegador solo llegan los últimos 4.
+  afipSdkClaveCifrada    String?
+  afipSdkClaveFinal      String?
+  afipSdkClaveCargadaEn  DateTime?
   // Contacto que va en el encabezado de los documentos (presupuestos, recibos, listados).
   telefono               String?
   emailContacto          String?

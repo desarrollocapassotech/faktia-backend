@@ -16,7 +16,7 @@ import { ComprobantesService } from './modules/comprobantes';
 import { hashPassword } from './modules/auth/password';
 import { sha256Hex } from './modules/auth/claves';
 import { PadronEmisorService } from './modules/tenants/padron-emisor.service';
-import { firmar } from './shared/crypto/cifrado';
+import { cifrar, descifrar, firmar } from './shared/crypto/cifrado';
 import { EMAIL_PORT, type Email, type EmailPort } from './shared/email/email';
 import { PrismaService } from './shared/prisma/prisma.service';
 import { cuitDePrueba } from './shared/testing/datos';
@@ -368,6 +368,30 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     expect(Object.keys(datos).sort()).toEqual(['contraparte', 'creadoEn', 'emisor', 'fecha', 'moneda', 'numero', 'tipo', 'total', 'valido']);
     // La firma de un recibo no sirve para otro id.
     expect((await http('GET', `/recibos/verificar/${a.comprobante}?c=${firmar('recibo.verificar', a.recibo)}`)).status).toBe(404);
+  });
+
+  it('la clave de AfipSDK de A no se ve ni se pisa desde B, y nunca vuelve completa', async () => {
+    const claveA = `clave-afip-sdk-de-a-${randomUUID()}`;
+    await prisma.tenant.update({ where: { id: tenants[0] }, data: { afipSdkClaveCifrada: cifrar(claveA), afipSdkClaveFinal: claveA.slice(-4) } });
+
+    const verB = await http('GET', '/configuracion/afip-sdk', { token: tokenB });
+    expect(verB.status).toBe(200);
+    expect(JSON.parse(verB.body)).toMatchObject({ cargada: false, final: null });
+
+    const claveB = `clave-afip-sdk-de-b-${randomUUID()}`;
+    const guardada = await http('PUT', '/configuracion/afip-sdk', { token: tokenB, body: { clave: claveB } });
+    expect(guardada.status).toBe(200);
+    expect(guardada.body).not.toContain(claveB);
+    expect(JSON.parse(guardada.body)).toMatchObject({ cargada: true, final: claveB.slice(-4) });
+    for (const ruta of ['/configuracion/afip-sdk', '/configuracion/arca', '/configuracion/emisor', '/configuracion/produccion']) {
+      const r = await http('GET', ruta, { token: tokenB });
+      expect(r.body).not.toContain(claveB);
+      expect(r.body).not.toContain(claveA);
+    }
+    expect((await http('DELETE', '/configuracion/afip-sdk', { token: tokenB })).status).toBe(200);
+
+    const enA = await prisma.tenant.findUniqueOrThrow({ where: { id: tenants[0] } });
+    expect(descifrar(enA.afipSdkClaveCifrada as string)).toBe(claveA);
   });
 
   it('los listados de B no muestran nada de A', async () => {

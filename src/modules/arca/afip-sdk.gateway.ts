@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import Afip from '@afipsdk/afip.js';
 import { ArcaAuditService } from './arca-audit.service';
 import { esPersonaInexistente, mapearError } from './arca-errores';
+import { resolverClaveAfipSdk, type OrigenClaveAfipSdk } from './clave-afip-sdk';
 import type { ArcaGateway, ContextoLlamada } from './arca.gateway';
 import {
   ArcaError,
@@ -36,18 +37,14 @@ export class AfipSdkGateway implements ArcaGateway {
     private readonly audit: ArcaAuditService,
   ) {}
 
-  private cliente(c: CredencialesArca): Afip {
-    const accessToken = this.config.get<string>('AFIP_SDK_API_KEY');
-    if (!accessToken) {
-      throw new ArcaError('CONFIGURACION', 'Falta AFIP_SDK_API_KEY en el servidor: no se puede hablar con ARCA.');
-    }
+  private cliente(c: CredencialesArca, token: string): Afip {
     const produccion = c.ambiente === 'PRODUCCION';
     if (produccion && (!c.certPem || !c.keyPem)) {
       throw new ArcaError('CONFIGURACION', 'Falta el certificado o la clave privada de producción.');
     }
     return new Afip({
       CUIT: Number(c.cuit),
-      access_token: accessToken,
+      access_token: token,
       production: produccion,
       ...(c.certPem && c.keyPem ? { cert: normalizarPem(c.certPem), key: normalizarPem(c.keyPem) } : {}),
     });
@@ -65,13 +62,19 @@ export class AfipSdkGateway implements ArcaGateway {
     const inicio = Date.now();
     let response: unknown;
     let error: ArcaError | undefined;
+    let origen: OrigenClaveAfipSdk | undefined;
     try {
-      const afip = this.cliente(c);
+      const clave = resolverClaveAfipSdk(c, {
+        clave: this.config.get<string>('AFIP_SDK_API_KEY'),
+        cuitsPermitidos: this.config.get<string>('AFIP_SDK_CUITS_CLAVE_GLOBAL'),
+      });
+      origen = clave.origen;
+      const afip = this.cliente(c, clave.token);
       const r = await fn(afip);
       response = r;
       return r;
     } catch (err) {
-      error = mapearError(err, puedeHaberLlegado);
+      error = mapearError(err, puedeHaberLlegado, origen);
       response = (err as Obj)?.data;
       this.logger.warn(`ARCA ${metodo} falló (${error.tipo}): ${error.message}`);
       throw error;
@@ -81,7 +84,7 @@ export class AfipSdkGateway implements ArcaGateway {
         comprobanteId: ctx?.comprobanteId,
         metodo,
         ambiente: c.ambiente,
-        request: { cuit: c.cuit, usaCuitPrueba: c.usaCuitPrueba, ...(requestSaneado as Obj) },
+        request: { cuit: c.cuit, usaCuitPrueba: c.usaCuitPrueba, claveAfipSdk: origen ?? null, ...(requestSaneado as Obj) },
         response,
         exitoso: !error,
         error: error?.message,

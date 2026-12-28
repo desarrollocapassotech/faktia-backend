@@ -147,6 +147,13 @@ export class CargarCertificadoDto {
   clavePrivadaPem: string;
 }
 
+export class GuardarClaveAfipSdkDto {
+  /** Access token de la cuenta de AfipSDK de la empresa (app.afipsdk.com). */
+  @IsString()
+  @Matches(/^\s*\S{16,500}\s*$/, { message: 'La clave de AfipSDK no parece válida: copiala completa, sin espacios.' })
+  clave: string;
+}
+
 export class ActualizarPlantillaPdfDto {
   @IsOptional()
   @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'colorPrimario debe ser un color hex (#RRGGBB).' })

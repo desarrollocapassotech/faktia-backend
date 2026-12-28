@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { normalizarCuit } from '../../shared/util/cuit';
-import { ARCA_GATEWAY, ArcaError, type ArcaGateway } from '../arca';
+import { ARCA_GATEWAY, ArcaError, claveGlobalPermitida, type ArcaGateway } from '../arca';
 import type { AuthContext } from '../auth';
 import { CredencialesArcaProvider, TenantsService } from '../tenants';
 import { evaluarChecklist, listoParaProduccion } from './checklist';
@@ -28,14 +28,20 @@ export class ProduccionService {
 
   async estado(tenantId: string) {
     const emisor = await this.tenants.obtenerEmisor(tenantId);
-    const [certificado, puntos, borradores] = await Promise.all([
+    const [certificado, puntos, borradores, clave] = await Promise.all([
       this.tenants.certificadoVigente(tenantId, 'PRODUCCION'),
       this.prisma.puntoVenta.findMany({ where: { tenantId, ambiente: 'PRODUCCION', activo: true }, orderBy: { numero: 'asc' }, select: { numero: true } }),
       this.prisma.comprobante.count({ where: { tenantId, ambiente: 'HOMOLOGACION', estado: { in: ['BORRADOR', 'RECHAZADO'] } } }),
+      this.tenants.estadoClaveAfipSdk(tenantId),
     ]);
+    const globalPermitida = claveGlobalPermitida(
+      { clave: this.config.get<string>('AFIP_SDK_API_KEY'), cuitsPermitidos: this.config.get<string>('AFIP_SDK_CUITS_CLAVE_GLOBAL') },
+      emisor.cuit,
+      false,
+    );
     const chequeos = evaluarChecklist({
       emisor: { razonSocial: emisor.razonSocial, domicilioFiscal: emisor.domicilioFiscal, inicioActividades: emisor.inicioActividades, cuit: emisor.cuit },
-      afipSdkConfigurado: Boolean(this.config.get('AFIP_SDK_API_KEY')),
+      afipSdk: { origen: clave.cargada ? 'EMPRESA' : globalPermitida ? 'SERVIDOR' : null, final: clave.final },
       certificado,
       puntosVentaProduccion: puntos.map((p) => p.numero),
       borradoresHomologacion: borradores,

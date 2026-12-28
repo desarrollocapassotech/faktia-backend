@@ -3,6 +3,7 @@ import { AmbienteArca, CondicionIva, Prisma } from '@prisma/client';
 import { cifrar, descifrar } from '../../shared/crypto/cifrado';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { esCuitValido, normalizarCuit } from '../../shared/util/cuit';
+import { claveGlobalPermitida, type ConfigClaveGlobal } from '../arca';
 import { analizarCertificado, CertificadoInvalidoError, normalizarPem } from './certificado.util';
 import {
   ActualizarEmisorDto,
@@ -39,6 +40,14 @@ export interface EmisorDatos {
 }
 
 /** Datos del emisor que se pueden completar desde el padrón de ARCA (y entonces quedan bloqueados). */
+/** Qué se muestra de la clave de AfipSDK de la empresa (nunca la clave). */
+export interface EstadoClaveAfipSdk {
+  cargada: boolean;
+  /** Últimos 4 caracteres, para reconocerla. */
+  final: string | null;
+  cargadaEn: Date | null;
+}
+
 export type CampoArca = 'razonSocial' | 'condicionIva' | 'domicilioFiscal';
 export const CAMPOS_ARCA: CampoArca[] = ['razonSocial', 'condicionIva', 'domicilioFiscal'];
 const NOMBRE_CAMPO_ARCA: Record<CampoArca, string> = {
@@ -349,6 +358,45 @@ export class TenantsService {
     return { certPem: descifrar(c.certCifrado), keyPem: descifrar(c.claveCifrada) };
   }
 
+  // ── Clave de AfipSDK de la empresa ───────────────────────────────────────
+
+  /** Lo que se puede mostrar de la clave: nunca la clave, solo los últimos 4 caracteres. */
+  async estadoClaveAfipSdk(tenantId: string): Promise<EstadoClaveAfipSdk> {
+    const t = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { afipSdkClaveCifrada: true, afipSdkClaveFinal: true, afipSdkClaveCargadaEn: true },
+    });
+    if (!t) throw new NotFoundException('Empresa no encontrada.');
+    return {
+      cargada: Boolean(t.afipSdkClaveCifrada),
+      final: t.afipSdkClaveCifrada ? t.afipSdkClaveFinal : null,
+      cargadaEn: t.afipSdkClaveCifrada ? t.afipSdkClaveCargadaEn : null,
+    };
+  }
+
+  async guardarClaveAfipSdk(tenantId: string, clave: string): Promise<EstadoClaveAfipSdk> {
+    const limpia = clave.trim();
+    await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { afipSdkClaveCifrada: cifrar(limpia), afipSdkClaveFinal: limpia.slice(-4), afipSdkClaveCargadaEn: new Date() },
+    });
+    return this.estadoClaveAfipSdk(tenantId);
+  }
+
+  async borrarClaveAfipSdk(tenantId: string): Promise<EstadoClaveAfipSdk> {
+    await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { afipSdkClaveCifrada: null, afipSdkClaveFinal: null, afipSdkClaveCargadaEn: null },
+    });
+    return this.estadoClaveAfipSdk(tenantId);
+  }
+
+  /** Para el módulo arca: la clave descifrada (solo en memoria), o null si la empresa no cargó una. */
+  async claveAfipSdk(tenantId: string): Promise<string | null> {
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { afipSdkClaveCifrada: true } });
+    return t?.afipSdkClaveCifrada ? descifrar(t.afipSdkClaveCifrada) : null;
+  }
+
   // ── Panel de administración de Faktia ────────────────────────────────────
 
   private vistaAdmin(t: Prisma.TenantGetPayload<object>): EmpresaAdmin {
@@ -517,17 +565,23 @@ export class TenantsService {
 
   // ── Estado de ARCA ───────────────────────────────────────────────────────
 
-  async estadoArca(tenantId: string, afipSdkConfigurado: boolean) {
+  /** `claveGlobal`: AFIP_SDK_API_KEY y a qué CUITs se limita (arca/clave-afip-sdk.ts). */
+  async estadoArca(tenantId: string, claveGlobal: ConfigClaveGlobal) {
     const tenant = await this.obtenerEmisor(tenantId);
     const certs = await this.listarCertificados(tenantId);
     const cert = certs.find((c) => c.ambiente === tenant.ambienteArca) ?? null;
     const usaCuitPrueba = tenant.ambienteArca === 'HOMOLOGACION' && !cert;
+    const cuitEmision = usaCuitPrueba ? CUIT_PRUEBA_AFIPSDK : tenant.cuit;
+    const clave = await this.estadoClaveAfipSdk(tenantId);
+    const globalPermitida = claveGlobalPermitida(claveGlobal, cuitEmision, usaCuitPrueba);
     return {
       ambiente: tenant.ambienteArca,
-      afipSdkConfigurado,
+      afipSdkConfigurado: clave.cargada || globalPermitida,
+      afipSdk: { ...clave, origen: clave.cargada ? 'EMPRESA' : globalPermitida ? 'SERVIDOR' : null },
       certificado: cert,
       usaCuitPrueba,
-      cuitEmision: usaCuitPrueba ? CUIT_PRUEBA_AFIPSDK : tenant.cuit,
+      cuitEmision,
     };
   }
+
 }

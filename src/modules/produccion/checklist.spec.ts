@@ -3,7 +3,7 @@ import { evaluarChecklist, listoParaProduccion, type DatosChequeo } from './chec
 const ahora = new Date('2026-09-29T12:00:00Z');
 const base: DatosChequeo = {
   emisor: { razonSocial: 'Empresa SA', domicilioFiscal: 'Calle 1', inicioActividades: new Date('2020-01-01'), cuit: '30712345671' },
-  afipSdkConfigurado: true,
+  afipSdk: { origen: 'SERVIDOR' },
   certificado: { venceEl: new Date('2028-09-01'), alias: 'faktia' },
   puntosVentaProduccion: [3],
   borradoresHomologacion: 0,
@@ -23,7 +23,7 @@ describe('checklist de producción', () => {
     ['sin certificado', { certificado: null }, 'certificado', /Falta cargarlo/],
     ['certificado vencido', { certificado: { venceEl: new Date('2026-09-01'), alias: null } }, 'certificado', /Venció el 01\/09\/2026/],
     ['sin punto de venta', { puntosVentaProduccion: [] }, 'punto-venta', /Falta cargar/],
-    ['sin AfipSDK', { afipSdkConfigurado: false }, 'afipsdk', /AFIP_SDK_API_KEY/],
+    ['sin AfipSDK', { afipSdk: { origen: null } }, 'afipsdk', /clave de AfipSDK/],
     ['sin inicio de actividades', { emisor: { ...base.emisor, inicioActividades: null } }, 'emisor', /inicio de actividades/],
   ] as const)('bloquea: %s', (_caso, cambio, id, mensaje) => {
     const d = { ...base, ...cambio } as DatosChequeo;

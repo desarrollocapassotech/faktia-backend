@@ -9,6 +9,11 @@ export interface CredencialesArca {
   certPem: string | null;
   keyPem: string | null;
   usaCuitPrueba: boolean;
+  /**
+   * Clave (access token) de la cuenta de AfipSDK de la empresa, descifrada. Null: no cargó una y se usa
+   * la del servidor cuando corresponde (clave-afip-sdk.ts).
+   */
+  afipSdkToken?: string | null;
 }
 
 export interface SolicitudCae {

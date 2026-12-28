@@ -1,4 +1,5 @@
 import { ArcaError } from './arca.types';
+import type { OrigenClaveAfipSdk } from './clave-afip-sdk';
 
 // Adaptado de Vialto (liquidaciones-arca/arca-error.util.ts y ArcaClientService#mapError).
 
@@ -98,15 +99,34 @@ export function esPersonaInexistente(err: unknown): boolean {
   return /no existe persona/i.test(detalle ?? '');
 }
 
+/** AfipSDK: "Alcanzaste el límite de CUITs que podés usar en este período" (plan de la cuenta). */
+export function esLimiteDeCuits(texto: string | null | undefined): boolean {
+  return /l[ií]mite de cuits?|cuits? limit|limit of cuits?/i.test(texto ?? '');
+}
+
+const ARREGLO_CLAVE = 'Revisala en Configuración → Activar facturación.';
+
+function mensajeLimiteCuits(origen?: OrigenClaveAfipSdk): string {
+  return origen === 'EMPRESA'
+    ? 'AfipSDK avisa que la cuenta de la empresa llegó al límite de CUITs de su plan. Revisá el plan en tu cuenta de AfipSDK o cargá la clave de otra cuenta en Configuración → Activar facturación.'
+    : 'La cuenta de AfipSDK de Faktia ya no admite más CUITs en su plan. Para facturar con tu CUIT, abrí una cuenta propia en AfipSDK y cargá su clave en Configuración → Activar facturación.';
+}
+
 /**
  * Convierte cualquier error del SDK en ArcaError.
  * `enviado`: la operación pudo haber llegado a ARCA (solo FECAESolicitar importa: define si el
  * resultado es INCIERTO).
+ * `origen`: de qué cuenta de AfipSDK salió la clave, para decir qué revisar.
  */
-export function mapearError(err: unknown, enviado: boolean): ArcaError {
+export function mapearError(err: unknown, enviado: boolean, origen?: OrigenClaveAfipSdk): ArcaError {
   if (err instanceof ArcaError) return err;
   const o = (err ?? {}) as Obj;
   const detalleCrudo = crudo(err);
+
+  // Antes que nada: AfipSDK lo rechaza sin mandar nada a ARCA, así que no es incierto.
+  if (esLimiteDeCuits(extraerDetalle(o.data) ?? extraerDetalle(err)) || esLimiteDeCuits(detalleCrudo)) {
+    return new ArcaError('CONFIGURACION', mensajeLimiteCuits(origen), detalleCrudo);
+  }
 
   // AfipWebServiceError: ARCA respondió con Errors / Observaciones de rechazo → rechazo definitivo.
   // (los errores de axios también traen `code`, pero no numérico: 'ECONNABORTED', etc.)
@@ -122,7 +142,9 @@ export function mapearError(err: unknown, enviado: boolean): ArcaError {
   if (status === 401 || status === 403) {
     return new ArcaError(
       'CONFIGURACION',
-      `AfipSDK rechazó la API key (HTTP ${status}). Revisá AFIP_SDK_API_KEY en el servidor.`,
+      origen === 'EMPRESA'
+        ? `AfipSDK rechazó la clave de la empresa (HTTP ${status}). ${ARREGLO_CLAVE}`
+        : `AfipSDK rechazó la clave del servidor (HTTP ${status}). Revisá AFIP_SDK_API_KEY o cargá la clave de AfipSDK de la empresa en Configuración → Activar facturación.`,
       detalleCrudo,
     );
   }
