@@ -6,6 +6,7 @@ import { TenantsService } from '../tenants';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { esCuitValido, normalizarCuit } from '../../shared/util/cuit';
 import { subtotalDe, totalesPorMoneda } from './domain/listado';
+import { ordenarPorNombre } from './domain/orden';
 import type { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
 import { generarPdfListado, type ListadoParaPdf } from './pdf-listado';
 
@@ -115,17 +116,18 @@ export class MaterialesService {
 
   // ───────────────────────────── Materiales ─────────────────────────────
 
-  listarMateriales(tenantId: string, q: ListarQuery) {
+  /** Por nombre, en orden alfabético: así se encuentra cada material en el catálogo y al armar un listado. */
+  async listarMateriales(tenantId: string, q: ListarQuery) {
     const texto = q.q?.trim();
-    return this.prisma.material.findMany({
+    const materiales = await this.prisma.material.findMany({
       where: {
         tenantId,
         ...(q.inactivos === 'true' ? {} : { activo: true }),
         ...(texto ? { OR: [{ nombre: { contains: texto, mode: 'insensitive' } }, { categoria: { contains: texto, mode: 'insensitive' } }] } : {}),
       },
       include: { proveedor: { select: { id: true, nombre: true } } },
-      orderBy: [{ categoria: 'asc' }, { nombre: 'asc' }],
     });
+    return ordenarPorNombre(materiales);
   }
 
   crearMaterial(tenantId: string, dto: MaterialDto) {
