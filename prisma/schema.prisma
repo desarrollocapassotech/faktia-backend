@@ -186,6 +186,7 @@ model Tenant {
   observacionesCatalogo ObservacionCatalogo[]
   proveedores           Proveedor[]
   materiales            Material[]
+  fotosMateriales       FotoMaterial[]
   listadosMateriales    ListadoMateriales[]
   renglonesListado      RenglonListado[]
   consumosPadron        ConsumoPadron[]
@@ -1177,10 +1178,25 @@ model Material {
   updatedAt             DateTime   @updatedAt
 
   renglones RenglonListado[]
+  foto      FotoMaterial?
 
   @@unique([tenantId, id])
   @@unique([tenantId, nombre])
   @@map("materiales")
+}
+
+/// Foto ilustrativa de un material (sale en el PDF del listado). Aparte del material para que el catálogo no la cargue.
+model FotoMaterial {
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  materialId String
+  material   Material @relation(fields: [tenantId, materialId], references: [tenantId, id], onDelete: Cascade)
+  imagen     Bytes // ≤ 200 KB, PNG/JPG (el frontend la achica antes de subirla)
+  mime       String
+  updatedAt  DateTime @updatedAt
+
+  @@id([tenantId, materialId])
+  @@map("fotos_materiales")
 }
 
 enum PreciosListado {
@@ -1207,6 +1223,7 @@ model ListadoMateriales {
   destino       String? // destino o dirección de entrega
   observaciones String?
   precios       PreciosListado @default(NINGUNO)
+  fotosEnPdf    Boolean        @default(true) // fotos de los materiales en el PDF
   creadoPorId   String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt

@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AccesoEmpleado, CurrentAuth, Modulo, type AuthContext } from '../auth';
 import { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
@@ -55,6 +56,26 @@ export class MaterialesController {
   @Delete(':id')
   eliminar(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     return this.materiales.eliminarMaterial(auth.tenantId, id);
+  }
+
+  /** Foto ilustrativa (multipart, campo `foto`, PNG o JPG de hasta 200 KB). */
+  @Put(':id/foto')
+  @UseInterceptors(FileInterceptor('foto', { limits: { fileSize: 210 * 1024, files: 1 } }))
+  subirFoto(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @UploadedFile() archivo?: Express.Multer.File) {
+    return this.materiales.guardarFoto(auth.tenantId, id, archivo?.buffer);
+  }
+
+  @Delete(':id/foto')
+  borrarFoto(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.materiales.borrarFoto(auth.tenantId, id);
+  }
+
+  @Get(':id/foto')
+  async foto(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Res() res: Response) {
+    const { imagen, mime } = await this.materiales.foto(auth.tenantId, id);
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.send(imagen);
   }
 }
 
