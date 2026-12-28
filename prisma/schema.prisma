@@ -4,7 +4,8 @@
 // impide que un registro apunte a otro de un tenant distinto.
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {

@@ -543,16 +543,25 @@ export class CuentaCorrienteService {
   }
 
   /**
+   * Lo que usan el tablero y la lista de cuentas. Cada consulta a la base es una vuelta de red, así que
+   * se piden juntas: los clientes no dependen de la sincronización y el resto sale en paralelo después.
+   */
+  private async datosDeCuentas(tenantId: string) {
+    const [clientes] = await Promise.all([this.clientes.todosParaCuentas(tenantId), this.sincronizar(tenantId)]);
+    const [saldos, abiertos, porCertificar] = await Promise.all([
+      this.saldosPorCliente(tenantId),
+      this.debesAbiertos(tenantId, new Map(clientes.map((c) => [c.id, c.razonSocial]))),
+      this.aCertificarPorCliente(tenantId),
+    ]);
+    return { clientes, saldos, abiertos, porCertificar };
+  }
+
+  /**
    * Tablero: total por cobrar (suma de los saldos de las cuentas, por moneda: un cobro a cuenta
    * resta), lo vencido y lo que vence en los próximos `diasProximos` días.
    */
   async resumen(tenantId: string, diasProximos = 15) {
-    await this.sincronizar(tenantId);
-    const clientes = await this.clientes.todosParaCuentas(tenantId);
-    const [saldos, abiertos] = await Promise.all([
-      this.saldosPorCliente(tenantId),
-      this.debesAbiertos(tenantId, new Map(clientes.map((c) => [c.id, c.razonSocial]))),
-    ]);
+    const { saldos, abiertos, porCertificar } = await this.datosDeCuentas(tenantId);
     const hoy = hoyAr();
     const limite = sumarDias(hoy, diasProximos);
 
@@ -562,7 +571,7 @@ export class CuentaCorrienteService {
     }
     // Lo que falta certificar está en el total por cobrar, pero todavía no se puede cobrar.
     const aCertificar = new Map<string, Decimal>();
-    for (const porMoneda of (await this.aCertificarPorCliente(tenantId)).values()) {
+    for (const porMoneda of porCertificar.values()) {
       for (const [moneda, v] of porMoneda) aCertificar.set(moneda, (aCertificar.get(moneda) ?? new Decimal(0)).plus(v));
     }
     const sumarPorMoneda = (items: DebeAbierto[]) => {
@@ -605,13 +614,7 @@ export class CuentaCorrienteService {
    * cuántos comprobantes tiene sin cobrar y el vencimiento más viejo de esos.
    */
   async cuentas(tenantId: string) {
-    await this.sincronizar(tenantId);
-    const clientes = await this.clientes.todosParaCuentas(tenantId);
-    const [saldos, abiertos, aCertificar] = await Promise.all([
-      this.saldosPorCliente(tenantId),
-      this.debesAbiertos(tenantId, new Map(clientes.map((c) => [c.id, c.razonSocial]))),
-      this.aCertificarPorCliente(tenantId),
-    ]);
+    const { clientes, saldos, abiertos, porCertificar: aCertificar } = await this.datosDeCuentas(tenantId);
     const hoy = hoyAr();
     const abiertosPorCliente = new Map<string, DebeAbierto[]>();
     for (const d of abiertos) abiertosPorCliente.set(d.clienteId, [...(abiertosPorCliente.get(d.clienteId) ?? []), d]);
@@ -644,7 +647,8 @@ export class CuentaCorrienteService {
 
   /** La cuenta de un cliente: saldo por moneda y todos sus movimientos (el más nuevo primero), con lo pendiente y el saldo acumulado. */
   async cuenta(tenantId: string, clienteId: string) {
-    const c = await this.clientes.obtener(tenantId, clienteId); // 404 si no es de esta empresa
+    // A la vez que la sincronización: cada consulta a la base es una vuelta de red.
+    const [c] = await Promise.all([this.clientes.obtener(tenantId, clienteId), this.sincronizar(tenantId)]); // 404 si no es de esta empresa
     const cliente = {
       id: c.id,
       razonSocial: c.razonSocial,
@@ -655,7 +659,6 @@ export class CuentaCorrienteService {
       diasVencimiento: c.diasVencimiento,
       monedaPreferida: c.monedaPreferida,
     };
-    await this.sincronizar(tenantId);
 
     const contraparte = { select: { id: true, concepto: true, numero: true, fecha: true, comprobanteId: true, reciboId: true } };
     const movimientos = await this.prisma.movimientoCuentaCorriente.findMany({
