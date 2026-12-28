@@ -14,6 +14,15 @@ export class CuentaCorrienteController {
     return this.cc.resumen(auth.tenantId, q.diasProximos);
   }
 
+  /**
+   * Dólar sugerido para un cobro en otra moneda que la deuda (oficial al medio). Si no se puede traer,
+   * `tipoCambio` viene null y se carga a mano: nunca frena el cobro.
+   */
+  @Get('cotizacion-dolar')
+  cotizacionDolar(@CurrentAuth() auth: AuthContext) {
+    return this.cc.cotizacionSugerida(auth.tenantId);
+  }
+
   /** Cada cliente con su saldo por moneda y su próximo vencimiento. */
   @Get('cuentas')
   cuentas(@CurrentAuth() auth: AuthContext) {

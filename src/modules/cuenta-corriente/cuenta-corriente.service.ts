@@ -392,6 +392,16 @@ export class CuentaCorrienteService {
     await this.imputarProyecto(tx, tenantId, proyectoId);
   }
 
+  /** Dólar del día para sugerir en un cobro; null si no se puede traer (se carga a mano). */
+  async cotizacionSugerida(tenantId: string): Promise<{ tipoCambio: string | null; fuente: string | null }> {
+    try {
+      const c = await this.cotizacion.cotizacionDolar(tenantId);
+      return { tipoCambio: c.valor, fuente: c.fuente };
+    } catch {
+      return { tipoCambio: null, fuente: null };
+    }
+  }
+
   /** Tipo de cambio para un pago: el editado, el fijo del proyecto o el dólar oficial del día. */
   tipoCambioPara(tenantId: string, editado: string | null | undefined, fijoProyecto: Prisma.Decimal | null | undefined) {
     return elegirTipoCambio(editado, fijoProyecto?.toString() ?? null, () => this.cotizacion.cotizacionDolar(tenantId));

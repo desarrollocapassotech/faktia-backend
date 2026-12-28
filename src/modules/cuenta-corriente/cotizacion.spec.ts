@@ -12,13 +12,18 @@ function armar(arca = jest.fn().mockResolvedValue('1600')) {
 describe('CotizacionOficial', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('usa el precio de venta del dólar oficial y lo guarda unos minutos', async () => {
-    const red = responder({ compra: 1595, venta: 1645 });
+  it('usa el dólar oficial al medio (compra + venta / 2) y lo guarda unos minutos', async () => {
+    const red = responder({ compra: 1600, venta: 1625 });
     const { cotizacion, arca } = armar();
-    await expect(cotizacion.cotizacionDolar('t1')).resolves.toEqual({ valor: '1645', fuente: 'OFICIAL' });
+    await expect(cotizacion.cotizacionDolar('t1')).resolves.toEqual({ valor: '1612.5', fuente: 'OFICIAL' });
     await cotizacion.cotizacionDolar('t2');
     expect(red).toHaveBeenCalledTimes(1);
     expect(arca).not.toHaveBeenCalled();
+  });
+
+  it('sin compra en la respuesta, queda la venta', async () => {
+    responder({ venta: 1645 });
+    await expect(armar().cotizacion.cotizacionDolar('t1')).resolves.toEqual({ valor: '1645', fuente: 'OFICIAL' });
   });
 
   it('si el servicio falla o responde algo raro, usa la de ARCA', async () => {
