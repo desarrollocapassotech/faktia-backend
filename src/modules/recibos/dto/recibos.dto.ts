@@ -13,6 +13,7 @@ import {
 
 const MONTO = /^\d{1,13}(\.\d{1,2})?$/;
 const MSJ_MONTO = 'debe ser un importe con punto decimal y hasta 2 decimales.';
+const TC = /^\d{1,9}(\.\d{1,6})?$/;
 
 export class ParteDto {
   @IsString()
@@ -126,6 +127,19 @@ export class CrearReciboDto extends GenerarReciboDto {
   @IsString()
   @MaxLength(40)
   clienteId?: string;
+
+  /**
+   * Solo COBRO: el cliente paga en otra moneda que la deuda (ej. pesos por una obra en dólares). Con el
+   * tipo de cambio, el recibo guarda cuánto cancela en esa moneda y el PDF muestra la equivalencia.
+   */
+  @IsOptional()
+  @IsIn(['ARS', 'USD'])
+  monedaImputacion?: 'ARS' | 'USD';
+
+  /** Pesos por dólar. Va junto con `monedaImputacion`. */
+  @IsOptional()
+  @Matches(TC, { message: 'tipoCambio debe ser un número con punto decimal.' })
+  tipoCambio?: string;
 }
 
 export class VerificarReciboQuery {

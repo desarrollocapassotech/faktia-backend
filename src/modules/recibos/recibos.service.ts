@@ -30,6 +30,19 @@ export interface ExtrasRecibo {
   referenciaExterna?: string;
 }
 
+/**
+ * Cobro en otra moneda que la deuda (`monedaImputacion` + `tipoCambio`, pesos por dólar): cuánto cancela
+ * en la moneda de la deuda, redondeado al centavo. Sin esos datos o en la misma moneda, nada.
+ */
+export function equivalenciaDeCobro(dto: Pick<CrearReciboDto, 'tipo' | 'moneda' | 'total' | 'monedaImputacion' | 'tipoCambio'>): ExtrasRecibo | undefined {
+  if (dto.tipo !== 'COBRO' || !dto.monedaImputacion || dto.monedaImputacion === dto.moneda) return undefined;
+  if (!dto.tipoCambio || !new Prisma.Decimal(dto.tipoCambio).gt(0)) throw new BadRequestException('Falta el tipo de cambio para convertir el cobro.');
+  const tc = new Prisma.Decimal(dto.tipoCambio);
+  const total = new Prisma.Decimal(dto.total);
+  const convertido = dto.moneda === 'ARS' ? total.div(tc) : total.times(tc);
+  return { monedaImputacion: dto.monedaImputacion, importeImputacion: convertido.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2), tipoCambio: tc.toString() };
+}
+
 /** Lo que agrega la cuenta corriente al guardar un recibo de una entrega de un proyecto. */
 export interface ExtrasReciboProyecto extends ExtrasRecibo {
   proyectoId: string;
@@ -245,8 +258,10 @@ export class RecibosService {
   }
 
   /** Guarda el recibo. Antes arma el PDF: si el contenido no es válido, no se guarda nada. */
-  async crear(auth: AuthContext, dto: CrearReciboDto, proyecto?: ExtrasRecibo): Promise<Recibo> {
+  async crear(auth: AuthContext, dto: CrearReciboDto, extras?: ExtrasRecibo): Promise<Recibo> {
     await this.generar(auth.tenantId, dto);
+    // Un cobro suelto en otra moneda que la deuda (las entregas de proyecto ya traen la suya en `extras`).
+    const proyecto = extras ?? equivalenciaDeCobro(dto);
     const numero = dto.numero?.trim() || null;
     try {
       return await this.prisma.recibo.create({

@@ -1,4 +1,5 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ARCA_GATEWAY, type ArcaGateway } from '../arca';
 import { CredencialesArcaProvider } from '../tenants';
 
@@ -22,7 +23,8 @@ const ESPERA_MS = 5_000;
 const VIGENCIA_MS = 10 * 60_000;
 
 /**
- * Dólar oficial, precio de venta. Si ese servicio no responde, la cotización de ARCA
+ * Dólar oficial "al medio": el promedio entre compra y venta, como se acostumbra para pasar cobros de
+ * una moneda a otra (siempre editable en pantalla). Si ese servicio no responde, la cotización de ARCA
  * (FEParamGetCotizacion vía AfipSDK) con las credenciales de la empresa. Es solo para cobros: las
  * facturas en dólares usan siempre la de ARCA (EmisionService).
  */
@@ -36,8 +38,8 @@ export class CotizacionOficial implements ProveedorCotizacion {
   ) {}
 
   async cotizacionDolar(tenantId: string): Promise<CotizacionDolar> {
-    const venta = await this.ventaOficial();
-    if (venta) return { valor: venta, fuente: 'OFICIAL' };
+    const oficial = await this.oficialAlMedio();
+    if (oficial) return { valor: oficial, fuente: 'OFICIAL' };
     try {
       return { valor: await this.arca.cotizacionDolar(await this.credenciales.obtener(tenantId)), fuente: 'ARCA' };
     } catch {
@@ -46,14 +48,17 @@ export class CotizacionOficial implements ProveedorCotizacion {
   }
 
   /** Se guarda unos minutos para no consultar en cada pantalla. null si el servicio falla o responde algo raro. */
-  private async ventaOficial(): Promise<string | null> {
+  private async oficialAlMedio(): Promise<string | null> {
     if (this.guardada && this.guardada.hasta > Date.now()) return this.guardada.valor;
     try {
       const res = await fetch(URL_DOLAR_OFICIAL, { signal: AbortSignal.timeout(ESPERA_MS) });
       if (!res.ok) return null;
-      const { venta } = (await res.json()) as { venta?: unknown };
-      if (typeof venta !== 'number' || !Number.isFinite(venta) || venta <= 0) return null;
-      this.guardada = { valor: String(venta), hasta: Date.now() + VIGENCIA_MS };
+      const { compra, venta } = (await res.json()) as { compra?: unknown; venta?: unknown };
+      const valido = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+      if (!valido(venta)) return null;
+      // Sin compra (respuesta incompleta), queda la venta.
+      const medio = valido(compra) ? new Prisma.Decimal(compra).plus(venta).div(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP) : new Prisma.Decimal(venta);
+      this.guardada = { valor: medio.toString(), hasta: Date.now() + VIGENCIA_MS };
       return this.guardada.valor;
     } catch {
       return null;
