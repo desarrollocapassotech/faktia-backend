@@ -1,8 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AccesoEmpleado, CurrentAuth, Modulo, type AuthContext } from '../auth';
-import { ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
+import { FotoDesdeUrlDto, ListadoDto, ListarListadosQuery, ListarQuery, MaterialDto, ProveedorDto } from './dto/materiales.dto';
+import { ImagenWebError, traerImagen } from './traer-imagen';
 import { MaterialesService } from './materiales.service';
 
 // Los proveedores los usan materiales y la caja (pagos a proveedores). El mostrador también los gestiona.
@@ -56,6 +57,24 @@ export class MaterialesController {
   @Delete(':id')
   eliminar(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     return this.materiales.eliminarMaterial(auth.tenantId, id);
+  }
+
+  /**
+   * Trae la imagen de una dirección web para verla antes de usarla como foto (no guarda nada). El
+   * frontend la achica y la sube con `PUT :id/foto`: se guarda la imagen, no la dirección.
+   */
+  @Post('foto-desde-url')
+  @HttpCode(200)
+  async fotoDesdeUrl(@Body() dto: FotoDesdeUrlDto, @Res() res: Response) {
+    try {
+      const { imagen, mime } = await traerImagen(dto.url);
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(imagen);
+    } catch (err) {
+      if (err instanceof ImagenWebError) throw new BadRequestException(err.message);
+      throw err;
+    }
   }
 
   /** Foto ilustrativa (multipart, campo `foto`, PNG o JPG de hasta 200 KB). */

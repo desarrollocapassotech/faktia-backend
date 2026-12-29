@@ -239,3 +239,11 @@ export class ListarListadosQuery {
   @MaxLength(100)
   q?: string;
 }
+
+export class FotoDesdeUrlDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Pegá la dirección de la imagen.' })
+  @MaxLength(2000)
+  url: string;
+}
