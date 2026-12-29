@@ -326,14 +326,38 @@ export class PresupuestosService {
     return { id };
   }
 
-  async cambiarEstado(tenantId: string, id: string, estado: Exclude<EstadoPresupuesto, 'VENCIDO'>) {
+  /**
+   * Al aceptarlo (con el módulo de proyectos), la obra nace sola: el total como acordado y un solo pago,
+   * y se cobra desde la cuenta corriente del cliente. Si vuelve atrás, la obra se borra mientras no tenga
+   * cobros ni movimientos; si los tiene, el presupuesto queda aceptado.
+   */
+  async cambiarEstado(auth: AuthContext, id: string, estado: Exclude<EstadoPresupuesto, 'VENCIDO'>) {
+    const tenantId = auth.tenantId;
     const p = await this.buscar(tenantId, id);
     if (p.estado === estado) return this.vista(p);
     if (!puedePasar(p.estado, estado)) throw new BadRequestException(`Un presupuesto ${p.estado.toLowerCase()} no puede pasar a ${estado.toLowerCase()}.`);
     if (estado === 'BORRADOR' && p.fechaVencimiento < hoyAr()) throw new BadRequestException('Está vencido: duplicalo con fecha nueva.');
-    if (p.proyectoId && estado !== 'ACEPTADO') throw new BadRequestException('Ya tiene un proyecto creado: no cambia de estado.');
+    if (estado === 'ACEPTADO' && !p.proyectoId && auth.modulos?.includes('proyectos')) {
+      const proyectoId = await this.crearObra(auth, p, {}, true);
+      await this.prisma.presupuesto.update({ where: { tenantId_id: { tenantId, id } }, data: { estado, proyectoId } });
+      return this.obtener(tenantId, id);
+    }
+    if (p.proyectoId && estado !== 'ACEPTADO') await this.quitarObra(tenantId, id, p.proyectoId);
     await this.prisma.presupuesto.update({ where: { tenantId_id: { tenantId, id } }, data: { estado } });
     return this.obtener(tenantId, id);
+  }
+
+  /** Desvincula y borra la obra de un presupuesto que deja de estar aceptado. Con cobros o movimientos, no se toca. */
+  private async quitarObra(tenantId: string, id: string, proyectoId: string) {
+    const donde = { tenantId_id: { tenantId, id } };
+    await this.prisma.presupuesto.update({ where: donde, data: { proyectoId: null } });
+    try {
+      await this.proyectos.eliminar(tenantId, proyectoId);
+    } catch (err) {
+      await this.prisma.presupuesto.update({ where: donde, data: { proyectoId } });
+      if (err instanceof BadRequestException) throw new BadRequestException('Su trabajo ya tiene cobros o movimientos: el presupuesto queda aceptado.');
+      throw err;
+    }
   }
 
   /** Copia con número nuevo, fecha de hoy y vencimiento nuevo. Con `reemplaza`, el original queda rechazado. */
@@ -365,26 +389,46 @@ export class PresupuestosService {
   }
 
   /**
-   * Proyecto desde un presupuesto aceptado: cliente, nombre del trabajo, lugar, moneda y el total
-   * como monto acordado (el neto si "no incluye IVA"). Los hitos vienen de la condición de pago.
+   * Proyecto desde un presupuesto aceptado (los aceptados antes de que la obra naciera sola): cliente,
+   * nombre del trabajo, lugar, moneda y el total como monto acordado (el neto si "no incluye IVA").
    */
   async crearProyecto(auth: AuthContext, id: string, dto: CrearProyectoDesdePresupuestoDto) {
     const p = await this.buscar(auth.tenantId, id);
     if (p.estado !== 'ACEPTADO') throw new BadRequestException('Solo un presupuesto aceptado crea un proyecto.');
     if (p.proyectoId) throw new ConflictException('Este presupuesto ya tiene su proyecto.');
-    const { montoAcordado, modoIva } = acordadoDesdePresupuesto({ ivaModo: p.ivaModo, subtotal: p.subtotal.toString(), total: p.total.toString() });
-    const proyecto = await this.proyectos.crear(auth, {
-      clienteId: p.clienteId,
-      nombre: dto.nombre || p.titulo || p.lugar || `Presupuesto ${numeroPresupuesto(p.numero)}`,
-      ubicacion: p.lugar ?? undefined,
-      moneda: p.moneda,
-      modoIva,
-      montoAcordado,
-      hitos: dto.hitos ?? [],
-      observaciones: `Creado desde el presupuesto ${numeroPresupuesto(p.numero)}.`,
-    });
-    await this.prisma.presupuesto.update({ where: { tenantId_id: { tenantId: auth.tenantId, id } }, data: { proyectoId: proyecto.id } });
-    return { proyectoId: proyecto.id };
+    const proyectoId = await this.crearObra(auth, p, dto, !dto.nombre);
+    await this.prisma.presupuesto.update({ where: { tenantId_id: { tenantId: auth.tenantId, id } }, data: { proyectoId } });
+    return { proyectoId };
+  }
+
+  /**
+   * Crea el proyecto con los datos del presupuesto. Sin hitos, el acordado es un solo pago. Con
+   * `nombreLibre`, si el cliente ya tiene uno con ese nombre se le agrega el número del presupuesto.
+   */
+  private async crearObra(auth: AuthContext, p: Presupuesto, dto: CrearProyectoDesdePresupuestoDto, nombreLibre: boolean): Promise<string> {
+    const acordado = acordadoDesdePresupuesto({ ivaModo: p.ivaModo, subtotal: p.subtotal.toString(), total: p.total.toString() });
+    // Un presupuesto en 0 (todo "incluido") queda sin acordado: las facturas suman su total.
+    const montoAcordado = Number(acordado.montoAcordado) > 0 ? acordado.montoAcordado : null;
+    const modoIva = acordado.modoIva;
+    const numero = numeroPresupuesto(p.numero);
+    const nombre = (dto.nombre || p.titulo || p.lugar || `Presupuesto ${numero}`).slice(0, 180);
+    const crear = (n: string) =>
+      this.proyectos.crear(auth, {
+        clienteId: p.clienteId,
+        nombre: n,
+        ubicacion: p.lugar ?? undefined,
+        moneda: p.moneda,
+        modoIva,
+        montoAcordado,
+        hitos: dto.hitos ?? [],
+        observaciones: `Creado desde el presupuesto ${numero}.`,
+      });
+    try {
+      return (await crear(nombre)).id;
+    } catch (err) {
+      if (!(nombreLibre && err instanceof ConflictException)) throw err;
+      return (await crear(`${nombre} (${numero})`)).id;
+    }
   }
 
   /**

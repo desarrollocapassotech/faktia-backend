@@ -34,7 +34,7 @@ export async function cargarEjemploPresupuestosYMateriales(
     ],
     observaciones: [{ texto: 'Materiales incluidos.' }, { texto: 'Plazo de obra: {valor}.', valor: '20 días hábiles' }],
   });
-  await presupuestos.cambiarEstado(auth.tenantId, diego.id, 'ENVIADO');
+  await presupuestos.cambiarEstado(auth, diego.id, 'ENVIADO');
   await presupuestos.crear(auth, {
     clienteId: ids.muni,
     fecha: haceDias(2),
@@ -64,7 +64,8 @@ export async function cargarEjemploPresupuestosYMateriales(
       { texto: 'Condición de pago: {valor}.', valor: '15% de anticipo, $ 13.385.000 según avance de obra y $ 1.320.000 al terminar' },
     ],
   });
-  await presupuestos.cambiarEstado(auth.tenantId, lar.id, 'ACEPTADO');
+  // Sin módulos: no crea una obra nueva, porque se vincula a la de ejemplo.
+  await presupuestos.cambiarEstado({ ...auth, modulos: [] }, lar.id, 'ACEPTADO');
   await app.get<PrismaService>((await import('../src/shared/prisma/prisma.service')).PrismaService).presupuesto.update({
     where: { tenantId_id: { tenantId: auth.tenantId, id: lar.id } },
     data: { proyectoId: ids.costaDoll },

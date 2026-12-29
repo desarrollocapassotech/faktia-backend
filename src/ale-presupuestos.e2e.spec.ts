@@ -138,7 +138,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     expect(p).toMatchObject({ numero: 'P-0000002', subtotal: '4200000.00', iva: '882000.00', total: '5082000.00' });
   });
 
-  it('LAR por superficie; aceptado crea la obra con el acordado y los hitos', async () => {
+  it('LAR por superficie; aceptado crea la obra sola y vuelve atrás mientras no tenga cobros', async () => {
     const p = await ok('POST', '/presupuestos', {
       clienteId: ids.lar,
       fecha: HOY,
@@ -157,18 +157,36 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ENVIADO' });
     const cambio = { clienteId: ids.lar, fecha: HOY, moneda: 'ARS', formaCotizar: 'GLOBAL', importeGlobal: '1', ivaModo: 'SIN_IVA', items: [{ descripcion: 'x' }] };
     expect((await http('PUT', `/presupuestos/${p.id}`, cambio)).status).toBe(409); // enviado no se edita
-    await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ACEPTADO' });
-    const r = await ok('POST', `/presupuestos/${p.id}/proyecto`, {
+    // Al aceptarlo, la obra nace sola: el acordado es el neto (no incluye IVA) en un solo pago.
+    const aceptado = await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ACEPTADO' });
+    expect(aceptado.proyectoId).toBeTruthy();
+    let obra = await ok('GET', `/proyectos/${aceptado.proyectoId}`);
+    expect(obra).toMatchObject({ nombre: 'Galpón sucursal Costa Doll', ubicacion: 'Costa Doll', montoAcordado: '17300000.00', modoIva: 'MAS_IVA' });
+    expect(obra.hitos).toHaveLength(1);
+    expect((await http('POST', `/presupuestos/${p.id}/proyecto`, {})).status).toBe(409);
+
+    // Vuelve atrás sin cobros: la obra se borra. Aceptado de nuevo, nace otra.
+    expect((await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ENVIADO' })).proyectoId).toBeNull();
+    expect((await http('GET', `/proyectos/${aceptado.proyectoId}`)).status).toBe(404);
+    const otraVez = await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ACEPTADO' });
+    expect(otraVez.proyectoId).toBeTruthy();
+
+    // El plan se arma después, en la obra.
+    await ok('PUT', `/proyectos/${otraVez.proyectoId}/plan`, {
+      montoAcordado: '17300000',
       hitos: [
         { descripcion: 'Anticipo', importe: '2595000' },
         { descripcion: 'Según avance de obra', importe: '13385000', porCertificacion: true },
         { descripcion: 'Al terminar', importe: '1320000' },
       ],
     });
-    const obra = await ok('GET', `/proyectos/${r.proyectoId}`);
-    expect(obra).toMatchObject({ nombre: 'Galpón sucursal Costa Doll', ubicacion: 'Costa Doll', montoAcordado: '17300000.00', modoIva: 'MAS_IVA' });
+    obra = await ok('GET', `/proyectos/${otraVez.proyectoId}`);
     expect(obra.hitos).toHaveLength(3);
-    expect((await http('POST', `/presupuestos/${p.id}/proyecto`, {})).status).toBe(409);
+
+    // Con un cobro, ya no vuelve atrás.
+    await ok('POST', `/proyectos/${otraVez.proyectoId}/entregas`, { fecha: HOY, moneda: 'ARS', importe: '2595000', conRecibo: false });
+    expect((await http('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'RECHAZADO' })).status).toBe(400);
+    expect(await ok('GET', `/presupuestos/${p.id}`)).toMatchObject({ estado: 'ACEPTADO', proyectoId: otraVez.proyectoId });
   });
 
   it('duplicar con reemplazo: número nuevo y el original queda rechazado', async () => {
@@ -255,5 +273,20 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
     expect(r.status).toBe(400);
     expect(r.body.message).toMatch(/algún ítem/);
     expect((await http('DELETE', `/presupuestos/${ids.diegoP}`)).status).toBe(400);
+  });
+
+  it('aceptado con un nombre que el cliente ya usa: la obra lleva el número del presupuesto', async () => {
+    const p = await ok('POST', '/presupuestos', {
+      clienteId: ids.lar,
+      fecha: HOY,
+      titulo: 'Galpón sucursal Costa Doll',
+      moneda: 'ARS',
+      formaCotizar: 'POR_ITEM',
+      ivaModo: 'SIN_IVA',
+      items: [{ descripcion: 'Revisión de la cubierta', importeUnitario: '50000' }],
+    });
+    const aceptado = await ok('PATCH', `/presupuestos/${p.id}/estado`, { estado: 'ACEPTADO' });
+    const obra = await ok('GET', `/proyectos/${aceptado.proyectoId}`);
+    expect(obra).toMatchObject({ nombre: `Galpón sucursal Costa Doll (${p.numero})`, montoAcordado: '50000.00', modoIva: 'ACORDADO_FINAL' });
   });
 });

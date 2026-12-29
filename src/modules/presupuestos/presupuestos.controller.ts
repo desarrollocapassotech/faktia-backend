@@ -113,7 +113,7 @@ export class PresupuestosController {
 
   @Patch(':id/estado')
   estado(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() dto: CambiarEstadoDto) {
-    return this.presupuestos.cambiarEstado(auth.tenantId, id, dto.estado);
+    return this.presupuestos.cambiarEstado(auth, id, dto.estado);
   }
 
   @Post(':id/duplicar')
