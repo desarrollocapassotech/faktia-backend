@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, type EstadoPresupuesto, type ItemBiblioteca, type Moneda, type Presupuesto, type PresupuestoItem } from '@prisma/client';
+import Decimal from 'decimal.js';
 import type { AuthContext } from '../auth';
 import { ClientesService } from '../clientes';
 import { ProyectosService } from '../cuenta-corriente';
@@ -9,22 +10,26 @@ import { EMAIL_PORT, type EmailPort } from '../../shared/email/email';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { formatearCuit } from '../../shared/util/cuit';
 import { ITEMS_INICIALES, OBSERVACIONES_INICIALES } from './biblioteca-inicial';
-import { cambiosBiblioteca, claveDescripcion, type ItemGuardado, type ItemUsado } from './domain/biblioteca';
+import { aumentarPrecio, cambiosBiblioteca, claveDescripcion, materialesDeItems, type ItemGuardado, type ItemUsado, type ParteReceta } from './domain/biblioteca';
 import { asuntoPresupuesto, htmlPresupuesto, textoPresupuesto, type CorreoPresupuesto } from './domain/correo-presupuesto';
 import { formatoEnLinea, sanearFormato, textoPlano } from './domain/formato';
 import {
   acordadoDesdePresupuesto,
   calcularTotales,
+  errorPlanPagos,
   estadoVigente,
   importeRenglon,
+  importesPlanPagos,
   numeroPresupuesto,
   PresupuestoInvalidoError,
   puedePasar,
   unitarioDesdeTotal,
   vencimientoPorValidez,
+  type PartePlanPagos,
   type Superficie,
 } from './domain/presupuesto';
 import type {
+  AumentarPreciosDto,
   CrearProyectoDesdePresupuestoDto,
   EnviarPresupuestoEmailDto,
   GuardarPresupuestoDto,
@@ -167,6 +172,7 @@ export class PresupuestosService {
       total: p.total.toFixed(2),
       observaciones: p.observaciones as Array<{ texto: string; valor?: string }>,
       notas: p.notas,
+      planPagos: p.planPagos as unknown as PartePlanPagos[],
       cliente: p.clienteSnapshot as unknown as ClienteSnapshot,
       emisor: p.emisorSnapshot as unknown as EmisorSnapshot,
       proyectoId: p.proyectoId,
@@ -244,6 +250,9 @@ export class PresupuestosService {
       throw err;
     }
     const notas = dto.notas && textoPlano(dto.notas) ? sanearFormato(dto.notas) : null;
+    const planPagos: PartePlanPagos[] = (dto.planPagos ?? []).map((pp) => ({ descripcion: pp.descripcion, porcentaje: new Decimal(pp.porcentaje).toString() }));
+    const errorPlan = errorPlanPagos(planPagos);
+    if (errorPlan) throw new BadRequestException(errorPlan);
     return {
       fecha: deYmd(dto.fecha),
       fechaVencimiento: deYmd(fechaVencimiento),
@@ -264,6 +273,7 @@ export class PresupuestosService {
         return { texto: formatoEnLinea(o.texto), ...(valor ? { valor } : {}) };
       }),
       notas,
+      planPagos,
       items,
     };
   }
@@ -379,6 +389,7 @@ export class PresupuestosService {
         items: p.items.map((i) => ({ cantidad: i.cantidad ?? undefined, descripcion: i.descripcion, importeUnitario: i.importeUnitario?.toFixed(2) ?? null, importe: i.importe?.toFixed(2) ?? null })),
         observaciones: p.observaciones as Array<{ texto: string; valor?: string }>,
         notas: p.notas ?? undefined,
+        planPagos: p.planPagos as unknown as PartePlanPagos[],
       },
       p.id,
     );
@@ -411,6 +422,9 @@ export class PresupuestosService {
     const montoAcordado = Number(acordado.montoAcordado) > 0 ? acordado.montoAcordado : null;
     const modoIva = acordado.modoIva;
     const numero = numeroPresupuesto(p.numero);
+    // Sin plan elegido al crearla, la obra nace con la forma de pago del presupuesto.
+    const plan = p.planPagos as unknown as PartePlanPagos[];
+    const hitos = dto.hitos ?? (montoAcordado && plan.length ? importesPlanPagos(plan, montoAcordado).map(({ descripcion, importe }) => ({ descripcion, importe })) : []);
     const nombre = (dto.nombre || p.titulo || p.lugar || `Presupuesto ${numero}`).slice(0, 180);
     const crear = (n: string) =>
       this.proyectos.crear(auth, {
@@ -420,7 +434,7 @@ export class PresupuestosService {
         moneda: p.moneda,
         modoIva,
         montoAcordado,
-        hitos: dto.hitos ?? [],
+        hitos,
         observaciones: `Creado desde el presupuesto ${numero}.`,
       });
     try {
@@ -520,8 +534,40 @@ export class PresupuestosService {
     });
   }
 
-  private vistaItem(i: ItemBiblioteca) {
-    return { id: i.id, descripcion: i.descripcion, importeUnitario: i.importeUnitario?.toFixed(2) ?? null, moneda: i.moneda, activo: i.activo };
+  private vistaItem(i: ItemBiblioteca & { receta?: Array<{ materialId: string; cantidad: Prisma.Decimal }> }) {
+    return {
+      id: i.id,
+      descripcion: i.descripcion,
+      importeUnitario: i.importeUnitario?.toFixed(2) ?? null,
+      moneda: i.moneda,
+      activo: i.activo,
+      receta: (i.receta ?? []).map((r) => ({ materialId: r.materialId, cantidad: r.cantidad.toString() })),
+    };
+  }
+
+  /** Reemplaza la receta de un ítem. Un material de otra empresa no pasa la FK compuesta. */
+  private async guardarReceta(tx: Prisma.TransactionClient, tenantId: string, itemBibliotecaId: string, receta: ParteReceta[]) {
+    const ids = receta.map((r) => r.materialId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Hay un material dos veces en la receta.');
+    if (receta.some((r) => !new Decimal(r.cantidad).gt(0))) throw new BadRequestException('La cantidad de cada material tiene que ser mayor a 0.');
+    await tx.recetaMaterial.deleteMany({ where: { tenantId, itemBibliotecaId } });
+    if (receta.length) await tx.recetaMaterial.createMany({ data: receta.map((r, orden) => ({ tenantId, itemBibliotecaId, materialId: r.materialId, cantidad: r.cantidad, orden })) });
+  }
+
+  /** Errores de la base al guardar una receta: un material que no es de la empresa (o se borró). */
+  private errorReceta(err: unknown): never {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') throw new BadRequestException('Hay un material de la receta que ya no existe.');
+    throw err;
+  }
+
+  /** Materiales que lleva un presupuesto según las recetas de sus ítems frecuentes, juntos por material. */
+  async materiales(tenantId: string, id: string) {
+    const p = await this.buscar(tenantId, id);
+    const frecuentes = await this.prisma.itemBiblioteca.findMany({ where: { tenantId, receta: { some: {} } }, include: { receta: { orderBy: { orden: 'asc' } } } });
+    return materialesDeItems(
+      p.items.map((i) => ({ cantidad: i.cantidad, descripcion: i.descripcion })),
+      frecuentes.map((f) => ({ descripcion: f.descripcion, receta: f.receta.map((r) => ({ materialId: r.materialId, cantidad: r.cantidad.toString() })) })),
+    );
   }
 
   /** Todos los ítems de la empresa, con la biblioteca bloqueada hasta el final de la transacción (dos guardados a la vez no repiten ítems). */
@@ -541,7 +587,7 @@ export class PresupuestosService {
   }
 
   async listarItems(tenantId: string, incluirInactivos = false) {
-    const items = await this.prisma.itemBiblioteca.findMany({ where: { tenantId, ...(incluirInactivos ? {} : { activo: true }) }, orderBy: { titulo: 'asc' } });
+    const items = await this.prisma.itemBiblioteca.findMany({ where: { tenantId, ...(incluirInactivos ? {} : { activo: true }) }, orderBy: { titulo: 'asc' }, include: { receta: { orderBy: { orden: 'asc' } } } });
     return items.map((i) => this.vistaItem(i));
   }
 
@@ -549,26 +595,48 @@ export class PresupuestosService {
   async crearItem(tenantId: string, dto: ItemBibliotecaDto) {
     const descripcion = sanearFormato(dto.descripcion);
     const moneda = dto.moneda ?? 'ARS';
-    const creado = await this.prisma.$transaction(async (tx) => {
-      const existentes = await this.itemsConLock(tx, tenantId);
-      this.verificarDescripcion(descripcion, existentes);
-      const [nuevo] = cambiosBiblioteca({ items: [{ descripcion, importeUnitario: dto.importeUnitario }], moneda, existentes }).nuevos;
-      return tx.itemBiblioteca.create({ data: { tenantId, moneda, activo: dto.activo ?? true, ...nuevo } });
-    }, TX);
+    const creado = await this.prisma
+      .$transaction(async (tx) => {
+        const existentes = await this.itemsConLock(tx, tenantId);
+        this.verificarDescripcion(descripcion, existentes);
+        const [nuevo] = cambiosBiblioteca({ items: [{ descripcion, importeUnitario: dto.importeUnitario }], moneda, existentes }).nuevos;
+        const item = await tx.itemBiblioteca.create({ data: { tenantId, moneda, activo: dto.activo ?? true, ...nuevo } });
+        if (dto.receta?.length) await this.guardarReceta(tx, tenantId, item.id, dto.receta);
+        return tx.itemBiblioteca.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id: item.id } }, include: { receta: { orderBy: { orden: 'asc' } } } });
+      }, TX)
+      .catch((err: unknown) => this.errorReceta(err));
     return this.vistaItem(creado);
   }
 
   async actualizarItem(tenantId: string, id: string, dto: Partial<ItemBibliotecaDto>) {
     const descripcion = dto.descripcion === undefined ? undefined : sanearFormato(dto.descripcion);
-    const item = await this.prisma.$transaction(async (tx) => {
-      const existentes = await this.itemsConLock(tx, tenantId);
-      const actual = existentes.find((i) => i.id === id);
-      if (!actual) throw new NotFoundException('No encontramos ese ítem.');
-      if (descripcion !== undefined && claveDescripcion(descripcion) !== claveDescripcion(actual.descripcion)) this.verificarDescripcion(descripcion, existentes);
-      await tx.itemBiblioteca.updateMany({ where: { tenantId, id }, data: { descripcion, importeUnitario: dto.importeUnitario, moneda: dto.moneda, activo: dto.activo } });
-      return tx.itemBiblioteca.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id } } });
-    }, TX);
+    const item = await this.prisma
+      .$transaction(async (tx) => {
+        const existentes = await this.itemsConLock(tx, tenantId);
+        const actual = existentes.find((i) => i.id === id);
+        if (!actual) throw new NotFoundException('No encontramos ese ítem.');
+        if (descripcion !== undefined && claveDescripcion(descripcion) !== claveDescripcion(actual.descripcion)) this.verificarDescripcion(descripcion, existentes);
+        await tx.itemBiblioteca.updateMany({ where: { tenantId, id }, data: { descripcion, importeUnitario: dto.importeUnitario, moneda: dto.moneda, activo: dto.activo } });
+        if (dto.receta) await this.guardarReceta(tx, tenantId, id, dto.receta);
+        return tx.itemBiblioteca.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id } }, include: { receta: { orderBy: { orden: 'asc' } } } });
+      }, TX)
+      .catch((err: unknown) => this.errorReceta(err));
     return this.vistaItem(item);
+  }
+
+  /** Todos los ítems frecuentes activos con precio, un porcentaje más (o menos). Devuelve cuántos cambiaron. */
+  async aumentarPrecios(tenantId: string, dto: AumentarPreciosDto) {
+    const porcentaje = new Decimal(dto.porcentaje);
+    if (porcentaje.isZero()) throw new BadRequestException('Escribí un porcentaje distinto de 0.');
+    if (porcentaje.lte(-100)) throw new BadRequestException('No se puede bajar 100% o más.');
+    return this.prisma.$transaction(async (tx) => {
+      await this.itemsConLock(tx, tenantId);
+      const items = await tx.itemBiblioteca.findMany({ where: { tenantId, activo: true, importeUnitario: { not: null }, ...(dto.moneda ? { moneda: dto.moneda } : {}) }, select: { id: true, importeUnitario: true } });
+      for (const i of items) {
+        await tx.itemBiblioteca.updateMany({ where: { tenantId, id: i.id }, data: { importeUnitario: aumentarPrecio(i.importeUnitario!, porcentaje) } });
+      }
+      return { actualizados: items.length };
+    }, TX);
   }
 
   private verificarDescripcion(descripcion: string, existentes: ItemGuardado[]) {

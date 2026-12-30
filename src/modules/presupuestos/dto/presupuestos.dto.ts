@@ -101,6 +101,17 @@ export class ObservacionElegidaDto {
   valor?: string;
 }
 
+export class PartePlanPagosDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Cada pago de la forma de pago necesita una descripción.' })
+  @MaxLength(200)
+  descripcion: string;
+
+  @Matches(/^\d{1,3}(\.\d{1,2})?$/, { message: 'El porcentaje de cada pago tiene que ser un número de hasta 2 decimales.' })
+  porcentaje: string;
+}
+
 export class GuardarPresupuestoDto {
   @IsString()
   @IsNotEmpty({ message: 'Elegí un cliente.' })
@@ -168,6 +179,14 @@ export class GuardarPresupuestoDto {
   @IsString()
   @MaxLength(20000)
   notas?: string;
+
+  /** Forma de pago en porcentajes del total (suman 100). Vacía: sin forma de pago. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PartePlanPagosDto)
+  planPagos?: PartePlanPagosDto[];
 }
 
 export class CambiarEstadoDto {
@@ -224,6 +243,28 @@ export class ListarPresupuestosQuery {
   q?: string;
 }
 
+export class AumentarPreciosDto {
+  /** Porcentaje a sumar (negativo para bajar): "10", "-5", "7.5". */
+  @Matches(/^-?\d{1,3}(\.\d{1,2})?$/, { message: 'El porcentaje tiene que ser un número de hasta 2 decimales.' })
+  porcentaje: string;
+
+  /** Solo los ítems con precio en esta moneda; sin ella, todos. */
+  @IsOptional()
+  @IsEnum(Moneda)
+  moneda?: Moneda;
+}
+
+export class RecetaMaterialDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  materialId: string;
+
+  /** Cuánto lleva cada unidad del ítem. */
+  @Matches(/^\d{1,9}(\.\d{1,3})?$/, { message: 'La cantidad de cada material tiene que ser un número de hasta 3 decimales.' })
+  cantidad: string;
+}
+
 export class ItemBibliotecaDto {
   @IsString()
   @IsNotEmpty({ message: 'Falta la descripción.' })
@@ -243,6 +284,14 @@ export class ItemBibliotecaDto {
   @IsOptional()
   @IsBoolean()
   activo?: boolean;
+
+  /** Materiales que lleva cada unidad (reemplaza la receta guardada). Sin esto, no se toca. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => RecetaMaterialDto)
+  receta?: RecetaMaterialDto[];
 }
 
 export class ObservacionCatalogoDto {

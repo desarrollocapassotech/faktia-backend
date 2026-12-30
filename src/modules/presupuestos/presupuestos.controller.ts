@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query
 import type { Response } from 'express';
 import { CurrentAuth, Modulo, type AuthContext } from '../auth';
 import {
+  AumentarPreciosDto,
   CambiarEstadoDto,
   CrearProyectoDesdePresupuestoDto,
   DuplicarDto,
@@ -38,6 +39,13 @@ export class PresupuestosController {
   @Post('biblioteca/items')
   crearItem(@CurrentAuth() auth: AuthContext, @Body() dto: ItemBibliotecaDto) {
     return this.presupuestos.crearItem(auth.tenantId, dto);
+  }
+
+  /** Sube (o baja) un porcentaje el precio de todos los ítems frecuentes activos que tienen precio. */
+  @Post('biblioteca/items/aumentar')
+  @HttpCode(200)
+  aumentarPrecios(@CurrentAuth() auth: AuthContext, @Body() dto: AumentarPreciosDto) {
+    return this.presupuestos.aumentarPrecios(auth.tenantId, dto);
   }
 
   @Put('biblioteca/items/:id')
@@ -131,6 +139,12 @@ export class PresupuestosController {
   @HttpCode(200)
   enviarEmail(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() dto: EnviarPresupuestoEmailDto) {
     return this.presupuestos.enviarPorEmail(auth.tenantId, id, dto);
+  }
+
+  /** Materiales que lleva según las recetas de sus ítems frecuentes (para armar el listado). */
+  @Get(':id/materiales')
+  materiales(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.presupuestos.materiales(auth.tenantId, id);
   }
 
   @Get(':id/pdf')

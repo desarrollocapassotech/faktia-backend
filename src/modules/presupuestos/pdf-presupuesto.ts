@@ -1,6 +1,6 @@
 import { DocumentoPdf, type EstiloDocumento, type ParrafoPdf } from '../../shared/pdf/documento-pdf';
 import { parsearFormato } from './domain/formato';
-import { metrosCuadrados, type Superficie } from './domain/presupuesto';
+import { acordadoDesdePresupuesto, importesPlanPagos, metrosCuadrados, type PartePlanPagos, type Superficie } from './domain/presupuesto';
 
 /** Lo que el PDF necesita de un presupuesto (la vista del servicio). */
 export interface PresupuestoParaPdf {
@@ -20,6 +20,8 @@ export interface PresupuestoParaPdf {
   total: string;
   observaciones: Array<{ texto: string; valor?: string }>;
   notas: string | null;
+  /** Forma de pago en porcentajes (vacía: no sale). */
+  planPagos?: PartePlanPagos[];
   cliente: { razonSocial: string; documento: string | null; domicilio: string | null };
   emisor: {
     nombre: string;
@@ -145,6 +147,11 @@ export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<
   doc.totales(filas);
 
   if (p.notas) doc.texto(aParrafosPdf(p.notas));
+  if (p.planPagos?.length) {
+    const base = acordadoDesdePresupuesto({ ivaModo: p.ivaModo, subtotal: p.subtotal, total: p.total }).montoAcordado;
+    doc.subtitulo('Forma de pago');
+    doc.lista(importesPlanPagos(p.planPagos, base).map((pp) => `${pp.descripcion}: ${numero(pp.porcentaje, Number.isInteger(Number(pp.porcentaje)) ? 0 : 2)}%${Number(base) > 0 ? ` (${$(pp.importe)})` : ''}`));
+  }
   const observaciones = [...(p.ivaModo === 'NO_INCLUYE' ? ['Los precios no incluyen IVA.'] : []), ...p.observaciones.map(observacionParaPdf)];
   if (observaciones.length) {
     doc.subtitulo('Observaciones');

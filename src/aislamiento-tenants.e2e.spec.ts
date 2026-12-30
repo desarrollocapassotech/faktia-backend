@@ -157,7 +157,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
         data: { tenantId: t, numero: 1, fecha: new Date('2026-09-29'), fechaVencimiento: new Date('2099-01-01'), clienteId: a.cliente, clienteSnapshot: {}, emisorSnapshot: {}, estado: 'ACEPTADO' },
       })
     ).id;
-    a.itemBiblioteca = (await prisma.itemBiblioteca.create({ data: { tenantId: t, titulo: 'Columnas', descripcion: '<p>Columnas</p>' } })).id;
+    a.itemBiblioteca = (await prisma.itemBiblioteca.create({ data: { tenantId: t, titulo: 'Columnas', descripcion: '<p>Columnas</p>', importeUnitario: '1000' } })).id;
     a.observacion = (await prisma.observacionCatalogo.create({ data: { tenantId: t, texto: 'Materiales incluidos.' } })).id;
     a.proveedor = (await prisma.proveedor.create({ data: { tenantId: t, nombre: 'Proveedor A' } })).id;
     a.movimientoProveedor = (await prisma.movimientoProveedor.create({ data: { tenantId: t, proveedorId: a.proveedor, tipo: 'COMPRA', concepto: 'Compra', moneda: 'ARS', importe: '10', fecha: new Date('2026-09-29') } })).id;
@@ -273,6 +273,7 @@ const hayBase = Boolean(process.env.DATABASE_URL);
     ['POST', `/presupuestos/${a.presupuesto}/duplicar`, {}],
     ['POST', `/presupuestos/${a.presupuesto}/proyecto`, {}],
     ['GET', `/presupuestos/${a.presupuesto}/pdf`],
+    ['GET', `/presupuestos/${a.presupuesto}/materiales`],
     ['POST', `/presupuestos/${a.presupuesto}/enviar-email`, { para: ['intruso@ejemplo.com'] }],
     ['PUT', `/presupuestos/biblioteca/items/${a.itemBiblioteca}`, { descripcion: 'Hackeado' }],
     ['DELETE', `/presupuestos/biblioteca/items/${a.itemBiblioteca}`],
@@ -333,6 +334,9 @@ const hayBase = Boolean(process.env.DATABASE_URL);
       if (r.status < 400) pasaron.push(`${metodo} ${ruta} → ${r.status}`);
     }
     expect(pasaron).toEqual([]);
+    // Subir los precios desde B solo toca los ítems de B.
+    expect((await http('POST', '/presupuestos/biblioteca/items/aumentar', { token: tokenB, body: { porcentaje: '10' } })).status).toBe(200);
+    expect((await prisma.itemBiblioteca.findUniqueOrThrow({ where: { id: a.itemBiblioteca } })).importeUnitario?.toString()).toBe('1000');
   });
 
   it('con la API key de otra empresa, tampoco', async () => {
