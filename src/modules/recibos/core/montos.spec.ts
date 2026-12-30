@@ -20,6 +20,8 @@ describe('montos', () => {
     expect(deCentavos(123450n)).toBe('1234.50');
     expect(formatearCentavos(123456789n)).toBe('1.234.567,89');
     expect(formatearCentavos(99n)).toBe('0,99');
+    expect(formatearCentavos(150000000n)).toBe('1.500.000');
+    expect(formatearCentavos(0n)).toBe('0');
   });
 
   it('importe en letras', () => {

@@ -22,7 +22,7 @@ export interface CorreoPresupuesto {
 
 const fechaAr = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`;
 const importe = (v: string, moneda: 'ARS' | 'USD') =>
-  `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v))}`;
+  `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: Number(v) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(Number(v))}`;
 const escapar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Solo un hex válido entra en los estilos; si no, el casi negro por defecto de la plantilla. */
 const color = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#111827');

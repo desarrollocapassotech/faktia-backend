@@ -24,9 +24,9 @@ describe('estado de la obra en el recibo', () => {
   it('muestra acordado, entregas con fecha, saldo y lo que falta', () => {
     const [obra, entregas, saldo] = seccionesDeEstado(estado);
     expect(obra.titulo).toBe('Obra: Galpón sucursal Costa Doll (Costa Doll)');
-    expect(obra.filas[0]).toMatchObject({ texto: 'Monto acordado (más IVA)', importe: '$ 17.300.000,00' });
-    expect(entregas.filas[0]).toMatchObject({ texto: 'Recibo N° 0001-00000001 (este recibo)', detalle: '14/10/2026', importe: '$ 2.595.000,00' });
-    expect(saldo.filas[0]).toMatchObject({ texto: 'Saldo pendiente', importe: '$ 14.705.000,00', destacado: true });
+    expect(obra.filas[0]).toMatchObject({ texto: 'Monto acordado (más IVA)', importe: '$ 17.300.000' });
+    expect(entregas.filas[0]).toMatchObject({ texto: 'Recibo N° 0001-00000001 (este recibo)', detalle: '14/10/2026', importe: '$ 2.595.000' });
+    expect(saldo.filas[0]).toMatchObject({ texto: 'Saldo pendiente', importe: '$ 14.705.000', destacado: true });
     expect(saldo.filas[1].texto).toBe('Según avance de obra (a certificar)');
   });
 
@@ -34,9 +34,9 @@ describe('estado de la obra en el recibo', () => {
     expect(seccionesDeEstado({ ...estado, ivaFacturado: '0.00' })[0].filas[0].texto).toBe('Monto acordado');
     const [obra] = seccionesDeEstado({ ...estado, adicionales: '1500000.00', ivaFacturado: '1050000.00' });
     expect(obra.filas.map((f) => [f.texto, f.importe])).toEqual([
-      ['Monto acordado (más IVA)', '$ 17.300.000,00'],
-      ['Adicionales', '$ 450.000,00'],
-      ['IVA facturado', '$ 1.050.000,00'],
+      ['Monto acordado (más IVA)', '$ 17.300.000'],
+      ['Adicionales', '$ 450.000'],
+      ['IVA facturado', '$ 1.050.000'],
     ]);
   });
 
@@ -53,6 +53,6 @@ describe('estado de la obra en el recibo', () => {
     };
     const secciones = seccionesDeEstado(carrillo);
     expect(secciones[0].filas[0].texto).toBe('Monto acordado');
-    expect(secciones[2].filas).toEqual([{ texto: 'Saldo pendiente', importe: 'US$ 1.757,00', destacado: true }]);
+    expect(secciones[2].filas).toEqual([{ texto: 'Saldo pendiente', importe: 'US$ 1.757', destacado: true }]);
   });
 });

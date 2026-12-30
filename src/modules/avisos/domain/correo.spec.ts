@@ -17,8 +17,8 @@ describe('resumen diario de vencimientos', () => {
   });
   it('texto con fecha, cliente, obra e importe', () => {
     const t = textoAviso(resumen);
-    expect(t).toContain('20/11/2026 · La Agrícola Regional · Según avance de obra: Estructura · Obra: Galpón Costa Doll · $ 5.000.000,00');
-    expect(t).toContain('Vence en los próximos 3 días (US$ 1.200,00)');
+    expect(t).toContain('20/11/2026 · La Agrícola Regional · Según avance de obra: Estructura · Obra: Galpón Costa Doll · $ 5.000.000');
+    expect(t).toContain('Vence en los próximos 3 días (US$ 1.200)');
   });
   it('el HTML escapa lo que viene de los datos', () => {
     expect(htmlAviso(resumen)).toContain('Wilson Carrillo &lt;x&gt;');

@@ -45,7 +45,7 @@ type EstadoPresupuesto = keyof typeof ESTADOS_PRESUPUESTO;
 const esEstado = (e: string): e is EstadoPresupuesto => e in ESTADOS_PRESUPUESTO;
 
 const dinero = (v: string, moneda: string) =>
-  `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v))}`;
+  `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: Number(v) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(Number(v))}`;
 const totales = (t: Array<{ moneda: string; total: string }>) => (t.length ? t.map((x) => dinero(x.total, x.moneda)).join(' y ') : dinero('0', 'ARS'));
 const fecha = (ymd: string | null) => (ymd ? ymd.split('-').reverse().join('/') : '');
 const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
