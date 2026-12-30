@@ -23,7 +23,7 @@ describe('correo del presupuesto', () => {
   it('es un mensaje del sistema: solo datos, sin saludos ni primera persona', () => {
     const t = textoPresupuesto(base);
     expect(t).toContain('Cliente: EFE Capital');
-    expect(t).toContain('Total con IVA: $ 447.700,00');
+    expect(t).toContain('Total con IVA: $ 447.700');
     expect(t).toContain('Válido hasta: 12/12/2026');
     expect(t).toContain('CUIT 20-38442199-8');
     expect(t).toContain('Mensaje generado automáticamente por Faktia a pedido de Elias Nicolas Capasso.');

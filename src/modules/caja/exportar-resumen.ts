@@ -52,7 +52,7 @@ export const TEXTO_MEDIO: Record<Medio, string> = { EFECTIVO: 'Efectivo', TRANSF
 const PLURAL_MEDIO: Record<Medio, string> = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencias', CHEQUE: 'Cheques', OTRO: 'Otros medios' };
 
 const fechaAr = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`;
-const pesos = (v: string) => `$ ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v))}`;
+const pesos = (v: string) => `$ ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: Number(v) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(Number(v))}`;
 const neto = (t: { ingresos: string; egresos: string }) => new Decimal(t.ingresos).minus(t.egresos).toFixed(2);
 export const periodoTexto = (desde: string, hasta: string) => (desde === hasta ? `El ${fechaAr(desde)}` : `Del ${fechaAr(desde)} al ${fechaAr(hasta)}`);
 const conMovimientos = (medio: Medio, r: ResumenCaja) => medio !== 'OTRO' || Number(r.ingresosPorMedio.OTRO) > 0;

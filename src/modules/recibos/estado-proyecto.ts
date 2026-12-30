@@ -38,7 +38,8 @@ export interface EstadoProyectoRecibo {
 const fechaAr = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`;
 
 export function formatearImporte(importe: string, moneda: 'ARS' | 'USD'): string {
-  const n = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(importe));
+  // Sin centavos no se muestran: "$ 1.500.000", pero "$ 1.500.000,50".
+  const n = new Intl.NumberFormat('es-AR', { minimumFractionDigits: Number(importe) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(Number(importe));
   return `${moneda === 'USD' ? 'US$' : '$'} ${n}`;
 }
 

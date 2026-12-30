@@ -69,7 +69,8 @@ export function observacionParaPdf(o: { texto: string; valor?: string }): string
 }
 
 export async function generarPdfPresupuesto(p: PresupuestoParaPdf, estilo: Omit<EstiloDocumento, 'leyenda'>, etiquetaProyecto: string, vistaPrevia = false): Promise<Buffer> {
-  const $ = (v: string) => `${p.moneda === 'USD' ? 'US$' : '$'} ${numero(v)}`;
+  // Importes sin ",00" cuando no hay centavos.
+  const $ = (v: string) => `${p.moneda === 'USD' ? 'US$' : '$'} ${numero(v, Number(v) % 1 ? 2 : 0)}`;
   const doc = new DocumentoPdf(
     { ...estilo, leyenda: vistaPrevia ? 'Vista previa, sin guardar. No válido como factura.' : 'Presupuesto. No válido como factura.' },
     p.numero ? `Presupuesto ${p.numero}` : 'Vista previa del presupuesto',

@@ -41,7 +41,7 @@ describe('armarContenido', () => {
     );
     expect(c.total).toBe('$ 101.500,50');
     expect(c.firma).toEqual({ etiqueta: 'Firma y aclaración de quien recibe el pago', nombre: 'Empresa Demo SA', documento: 'CUIT 30-71234567-1' });
-    expect(c.comprobantesAplicados).toEqual([{ descripcion: 'Factura A 00001-00000045 del 01/09/2026', importe: '$ 121.000,00' }]);
+    expect(c.comprobantesAplicados).toEqual([{ descripcion: 'Factura A 00001-00000045 del 01/09/2026', importe: '$ 121.000' }]);
     expect(c.datosExtra).toEqual([['Medio de pago', 'Transferencia']]);
     expect(c.filename).toBe('Recibo-Cobro_0001-00000012_Cliente-SRL.pdf');
   });
@@ -52,10 +52,10 @@ describe('armarContenido', () => {
     expect(c.encabezado.nombre).toBe('Empresa Demo SA');
     expect(c.cuerpo).toBe(
       'Recibí de Empresa Demo SA (CUIT 30-71234567-1) la suma de DÓLARES ESTADOUNIDENSES DOS MIL CUATROCIENTOS ' +
-        '(US$ 2.400,00) en concepto de Desarrollo, correspondiente a Septiembre 2026.',
+        '(US$ 2.400) en concepto de Desarrollo, correspondiente a Septiembre 2026.',
     );
     expect(c.firma).toEqual({ etiqueta: 'Firma y aclaración del beneficiario', nombre: 'Ana Pérez', documento: 'DNI 30.123.456' });
-    expect(c.items).toEqual([{ descripcion: 'Desarrollo', cantidad: '80 hs', importe: 'US$ 2.400,00' }]);
+    expect(c.items).toEqual([{ descripcion: 'Desarrollo', cantidad: '80 hs', importe: 'US$ 2.400' }]);
     expect(c.datosExtra).toEqual([]); // el período ya está en el texto
     expect(c.comprobantesAplicados).toEqual([]);
     expect(c.filename).toBe('Recibo-Pago_15_Ana-Perez.pdf');
@@ -90,14 +90,14 @@ describe('secciones y datos extra (estado de una obra)', () => {
     const c = armarContenido({
       ...cobro,
       emisor: { ...cobro.emisor, detalle: ['Tel. 343 412-3456', '  ', 'IVA Responsable Inscripto'] },
-      datosExtra: [['Equivalencia', 'US$ 1.000,00'], ['', 'sin clave']],
+      datosExtra: [['Equivalencia', 'US$ 1.000'], ['', 'sin clave']],
       secciones: [
-        { titulo: 'Entregas', filas: [{ texto: 'Anticipo', detalle: '14/10/2026', importe: '$ 2.595.000,00' }] },
+        { titulo: 'Entregas', filas: [{ texto: 'Anticipo', detalle: '14/10/2026', importe: '$ 2.595.000' }] },
         { titulo: 'Vacía', filas: [] },
       ],
     });
     expect(c.encabezado.detalle).toEqual(['Tel. 343 412-3456', 'IVA Responsable Inscripto']);
-    expect(c.datosExtra).toEqual([['Medio de pago', 'Transferencia'], ['Equivalencia', 'US$ 1.000,00']]);
-    expect(c.secciones).toEqual([{ titulo: 'Entregas', filas: [{ texto: 'Anticipo', detalle: '14/10/2026', importe: '$ 2.595.000,00', destacado: false }] }]);
+    expect(c.datosExtra).toEqual([['Medio de pago', 'Transferencia'], ['Equivalencia', 'US$ 1.000']]);
+    expect(c.secciones).toEqual([{ titulo: 'Entregas', filas: [{ texto: 'Anticipo', detalle: '14/10/2026', importe: '$ 2.595.000', destacado: false }] }]);
   });
 });

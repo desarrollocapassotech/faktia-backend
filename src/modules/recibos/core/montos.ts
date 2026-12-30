@@ -16,8 +16,9 @@ export function deCentavos(c: bigint): string {
   return `${s.slice(0, -2)}.${s.slice(-2)}`;
 }
 
-/** 123450n → "1.234,50" */
+/** 123450n → "1.234,50"; sin centavos no se muestran: 123400n → "1.234". */
 export function formatearCentavos(c: bigint): string {
   const [ent, dec] = deCentavos(c).split('.');
-  return `${ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec}`;
+  const miles = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return dec === '00' ? miles : `${miles},${dec}`;
 }
