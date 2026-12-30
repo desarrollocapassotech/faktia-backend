@@ -249,7 +249,7 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
     tiene('materiales')
       ? '- Materiales tiene dos partes. Listados: un listado de materiales es la lista de lo que hace falta y cuánto para un trabajo; sale en PDF. Si es para un cliente sale con los precios de venta; si es para un proveedor es un pedido y sale sin precios. Catálogo: tus materiales con su precio de costo y de venta; se cargan una vez y después se eligen de la lista al armar listados.'
       : '',
-    tiene('materiales') ? '- Proveedores: los negocios donde comprás, con sus datos. Con el CUIT, "Buscar en padrón" completa el nombre solo.' : '',
+    tiene('materiales') || tiene('caja') ? '- Contactos, pestaña Proveedores: los negocios donde comprás, con sus datos. Con el CUIT, "Buscar en padrón" completa el nombre solo.' : '',
     tiene('cuenta-corriente')
       ? '- Cuenta corriente: es como un cuaderno con lo que te deben tus clientes y lo que te pagaron, con lo vencido en rojo. En la cuenta de un cliente está "Registrar cobro" (hace el recibo), "Movimiento manual" para una deuda vieja o un ajuste, y "Cambiar vencimiento".'
       : '',
@@ -259,7 +259,7 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
     tiene('caja')
       ? '- Caja: lo que entra y sale cada día, separado en turno mañana y tarde según la hora. Ingresos: mostrador, repartos (a qué cliente se le entregó) u otro; egresos: gastos y pagos a proveedores (el pago queda en la cuenta del proveedor). Se paga en efectivo, transferencia o cheque. El Resumen muestra un período (de dónde entró, en qué se fue, día por día) y se baja en Excel o PDF. Cheques: los que tenés para cobrar y los que entregaste.'
       : '',
-    '- Clientes: los datos de cada cliente (CUIT o DNI, correo, domicilio, días para pagar). Se cargan una vez y después se eligen de una lista. Con el CUIT, "Buscar en padrón" completa los datos solo.',
+    `- ${tiene('materiales') || tiene('caja') ? 'Contactos, pestaña Clientes' : 'Clientes'}: los datos de cada cliente (CUIT o DNI, correo, domicilio, días para pagar). Se cargan una vez y después se eligen de una lista. Con el CUIT, "Buscar en padrón" completa los datos solo.`,
     '- Configuración: ' +
       [
         'los datos de tu empresa',
