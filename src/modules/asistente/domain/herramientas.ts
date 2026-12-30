@@ -242,10 +242,9 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
       ? '- Biblioteca (en Presupuestos): los ítems y observaciones que ya escribiste quedan guardados con su precio, para no escribirlos de nuevo.'
       : '',
     tiene('proyectos')
-      ? `- ${plural}: cada trabajo acordado con un cliente, para seguir la plata. Muestra Acordado (el precio total), Cobrado y Falta cobrar. Tiene un plan de pagos (anticipo, avances, final); "Certificar" marca que avanzaste una parte y ya la podés cobrar; "Adicional" suma algo que no estaba en el precio. Cada pago del cliente es una entrega y queda con su recibo.`
+      ? `- ${plural}: cada trabajo acordado con un cliente, para seguir la plata. Muestra Acordado (el precio total), Cobrado y Falta cobrar. El botón "Cobrar" anota cada pago del cliente y hace el recibo. En los tres puntitos: "Plan de pagos" para partir el precio en pagos (por ejemplo anticipo y saldo al terminar) y "Sumar adicional" para algo que no estaba en el precio.`
       : '',
     tiene('proyectos') ? '- Cuando un cliente paga, o cuando se le paga a un proveedor: el botón "Registrar pago", abajo de este chat; se elige de quién y se carga el importe.' : '',
-    tiene('proyectos') ? `- Cuando se termina un trabajo: el botón "Finalizar ${e}", abajo de este chat; se elige y se confirma.` : '',
     tiene('materiales')
       ? '- Materiales tiene dos partes. Listados: un listado de materiales es la lista de lo que hace falta y cuánto para un trabajo; sale en PDF. Si es para un cliente sale con los precios de venta; si es para un proveedor es un pedido y sale sin precios. Catálogo: tus materiales con su precio de costo y de venta; se cargan una vez y después se eligen de la lista al armar listados.'
       : '',
