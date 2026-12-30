@@ -68,7 +68,7 @@ export type EmisorCompleto = EmisorDatos & {
 };
 
 export const FALTAN_DATOS_FISCALES =
-  'Antes de facturar completá los datos fiscales de tu empresa (razón social, CUIT, condición IVA y domicilio) en Configuración.';
+  'Antes de hacer facturas o recibos completá los datos fiscales de tu empresa (razón social, CUIT, condición IVA y domicilio) en Configuración.';
 
 function esCompleto(e: EmisorDatos): e is EmisorCompleto {
   return e.datosFiscalesCompletos;
