@@ -236,7 +236,7 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
   const e = etiqueta.toLowerCase();
   return [
     tiene('presupuestos')
-      ? '- Presupuestos: el precio que le pasás a un cliente por un trabajo. Se elige el cliente, se cargan los ítems (qué vas a hacer, cuánto y a qué precio) y las observaciones (condiciones como la forma de pago), y sale un PDF para mandar por WhatsApp o correo. Se marca si quedó Enviado, Aceptado o Rechazado. Al aceptarlo se crea la ' + e + ' con el mismo cliente y precio. Se empieza con el botón "Nuevo presupuesto", abajo de este chat.'
+      ? '- Presupuestos: el precio que le pasás a un cliente por un trabajo. Se elige el cliente, se cargan los ítems (qué vas a hacer, cuánto y a qué precio) y las observaciones (condiciones del trabajo), y la forma de pago en porcentajes (por ejemplo 50% y 50%, o anticipo, avance y final), y sale un PDF con el importe de cada pago. Con "Mandar al cliente" se manda por WhatsApp o correo y queda Enviado; después se marca Aceptado o Rechazado. Al aceptarlo se crea la ' + e + ' con el mismo cliente, precio y pagos. Los ítems frecuentes son los trabajos que ya cotizaste, con su precio; desde su pantalla se suben todos los precios con un porcentaje ("Actualizar precios"). Se empieza con el botón "Nuevo presupuesto", abajo de este chat.'
       : '',
     tiene('presupuestos')
       ? '- Biblioteca (en Presupuestos): los ítems y observaciones que ya escribiste quedan guardados con su precio, para no escribirlos de nuevo.'
@@ -246,7 +246,7 @@ function partes(tiene: (m: ModuloFaktia) => boolean, etiqueta: string, plural: s
       : '',
     tiene('proyectos') ? '- Cuando un cliente paga, o cuando se le paga a un proveedor: el botón "Registrar pago", abajo de este chat; se elige de quién y se carga el importe.' : '',
     tiene('materiales')
-      ? '- Materiales tiene dos partes. Listados: un listado de materiales es la lista de lo que hace falta y cuánto para un trabajo; sale en PDF. Si es para un cliente sale con los precios de venta; si es para un proveedor es un pedido y sale sin precios. Catálogo: tus materiales con su precio de costo y de venta; se cargan una vez y después se eligen de la lista al armar listados.'
+      ? '- Materiales tiene dos partes. Listados: un listado de materiales es la lista de lo que hace falta y cuánto para un trabajo; sale en PDF. Si es para un cliente sale con los precios de venta; si es para un proveedor es un pedido y sale sin precios. Catálogo: tus materiales con su precio de costo y de venta; se cargan una vez y después se eligen de la lista al armar listados. Si un ítem frecuente tiene cargados los materiales que lleva, al elegir el presupuesto en un listado nuevo los materiales se cargan solos.'
       : '',
     tiene('materiales') || tiene('caja') ? '- Contactos, pestaña Proveedores: los negocios donde comprás, con sus datos. Con el CUIT, "Buscar en padrón" completa el nombre solo.' : '',
     tiene('cuenta-corriente')

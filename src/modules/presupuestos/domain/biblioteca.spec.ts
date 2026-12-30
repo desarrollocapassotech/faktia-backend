@@ -1,4 +1,4 @@
-import { cambiosBiblioteca, claveDescripcion, tituloDesdeDescripcion, type ItemGuardado } from './biblioteca';
+import { aumentarPrecio, cambiosBiblioteca, materialesDeItems, claveDescripcion, tituloDesdeDescripcion, type ItemGuardado } from './biblioteca';
 
 const guardado = (x: Partial<ItemGuardado>): ItemGuardado => ({ id: 'a', titulo: 'Rejas', descripcion: '<p><b>Rejas</b> de hierro.</p>', importeUnitario: '1000.00', moneda: 'ARS', ...x });
 
@@ -43,5 +43,34 @@ describe('biblioteca: ítems que se guardan solos', () => {
 
   it('un texto vacío o de una o dos letras no se guarda', () => {
     expect(cambiosBiblioteca({ moneda: 'ARS', existentes: [], items: [{ descripcion: '<p>x</p>' }, { descripcion: '<p>--</p>' }] }).nuevos).toEqual([]);
+  });
+});
+
+describe('aumentarPrecio', () => {
+  it('sube o baja el porcentaje y respeta si el precio tenía centavos', () => {
+    expect(aumentarPrecio('1000', '10')).toBe('1100.00');
+    expect(aumentarPrecio('12345', '7.5')).toBe('13271.00');
+    expect(aumentarPrecio('99.99', '10')).toBe('109.99');
+    expect(aumentarPrecio('1000', '-5')).toBe('950.00');
+  });
+});
+
+describe('materialesDeItems', () => {
+  it('multiplica la receta por la cantidad del ítem y junta por material', () => {
+    const frecuentes = [
+      { descripcion: '<p>Reja de <b>hierro</b></p>', receta: [{ materialId: 'caño', cantidad: '2' }, { materialId: 'pintura', cantidad: '0.25' }] },
+      { descripcion: 'Portón', receta: [{ materialId: 'caño', cantidad: '6' }] },
+      { descripcion: 'Sin receta', receta: [] },
+    ];
+    const items = [
+      { cantidad: '3', descripcion: 'Reja de hierro.' },
+      { cantidad: null, descripcion: 'PORTÓN' },
+      { cantidad: '2', descripcion: 'Sin receta' },
+      { cantidad: '1', descripcion: 'Otra cosa' },
+    ];
+    expect(materialesDeItems(items, frecuentes)).toEqual([
+      { materialId: 'caño', cantidad: '12' },
+      { materialId: 'pintura', cantidad: '0.75' },
+    ]);
   });
 });

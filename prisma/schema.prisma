@@ -187,6 +187,7 @@ model Tenant {
   proveedores           Proveedor[]
   materiales            Material[]
   fotosMateriales       FotoMaterial[]
+  recetasMateriales     RecetaMaterial[]
   listadosMateriales    ListadoMateriales[]
   renglonesListado      RenglonListado[]
   consumosPadron        ConsumoPadron[]
@@ -1023,6 +1024,8 @@ model Presupuesto {
   // Observaciones elegidas del catálogo, copiadas: [{ texto, valor? }].
   observaciones    Json              @default("[]")
   notas            String? // texto libre que va antes de las observaciones
+  // Forma de pago: [{ descripcion, porcentaje }] (suman 100). Al aceptarlo, la obra nace con esos pagos.
+  planPagos        Json              @default("[]")
   // Copias al guardar mientras es borrador: cambiar el cliente o la empresa después no lo modifica.
   clienteSnapshot  Json
   emisorSnapshot   Json
@@ -1073,9 +1076,28 @@ model ItemBiblioteca {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  receta RecetaMaterial[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, titulo])
   @@map("items_biblioteca")
+}
+
+/// Materiales que lleva cada unidad de un ítem frecuente: con el presupuesto aceptado, el listado de
+/// materiales sale solo (cantidad del ítem × cantidad de la receta).
+model RecetaMaterial {
+  id               String         @id @default(cuid())
+  tenantId         String
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  itemBibliotecaId String
+  itemBiblioteca   ItemBiblioteca @relation(fields: [tenantId, itemBibliotecaId], references: [tenantId, id], onDelete: Cascade)
+  materialId       String
+  material         Material       @relation(fields: [tenantId, materialId], references: [tenantId, id], onDelete: Cascade)
+  cantidad         Decimal        @db.Decimal(15, 3)
+  orden            Int            @default(0)
+
+  @@unique([tenantId, itemBibliotecaId, materialId])
+  @@map("recetas_materiales")
 }
 
 /// Observación del catálogo. `texto` puede llevar {valor} donde va lo que se completa (ej. "Plazo de obra: {valor}").
@@ -1179,6 +1201,7 @@ model Material {
 
   renglones RenglonListado[]
   foto      FotoMaterial?
+  recetas   RecetaMaterial[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, nombre])

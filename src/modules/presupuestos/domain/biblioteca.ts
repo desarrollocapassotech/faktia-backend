@@ -1,6 +1,17 @@
 // Qué ítems de un presupuesto se suman solos a la biblioteca, sin repetir lo que ya está.
 import Decimal from 'decimal.js';
 import { textoPlano } from './formato';
+import { cantidadNumerica } from './presupuesto';
+
+/**
+ * Precio subido (o bajado) un porcentaje. Un precio sin centavos queda sin centavos, para que los
+ * presupuestos no se llenen de importes como $ 12.345,67.
+ */
+export function aumentarPrecio(importe: Decimal.Value, porcentaje: Decimal.Value): string {
+  const actual = new Decimal(importe);
+  const nuevo = actual.times(new Decimal(100).plus(porcentaje)).div(100);
+  return nuevo.toDecimalPlaces(actual.isInteger() ? 0 : 2, Decimal.ROUND_HALF_UP).toFixed(2);
+}
 
 const LARGO_TITULO = 60;
 
@@ -77,4 +88,26 @@ export function cambiosBiblioteca(p: { items: ItemUsado[]; moneda: string; exist
     nuevos.push({ titulo, descripcion, importeUnitario });
   }
   return { nuevos, precios };
+}
+
+/** Material de la receta de un ítem frecuente: cuánto lleva cada unidad del ítem. */
+export interface ParteReceta {
+  materialId: string;
+  cantidad: string;
+}
+
+/**
+ * Materiales de un presupuesto: cada ítem que coincide con un frecuente con receta suma su receta por su
+ * cantidad ("2 x 3,5" son 7). Se juntan por material, en el orden en que aparecen.
+ */
+export function materialesDeItems(items: Array<{ cantidad: string | null; descripcion: string }>, frecuentes: Array<{ descripcion: string; receta: ParteReceta[] }>): ParteReceta[] {
+  const recetas = new Map(frecuentes.filter((f) => f.receta.length).map((f) => [claveDescripcion(f.descripcion), f.receta]));
+  const total = new Map<string, Decimal>();
+  for (const item of items) {
+    const receta = recetas.get(claveDescripcion(item.descripcion));
+    if (!receta) continue;
+    const veces = cantidadNumerica(item.cantidad);
+    for (const r of receta) total.set(r.materialId, (total.get(r.materialId) ?? new Decimal(0)).plus(new Decimal(r.cantidad).times(veces)));
+  }
+  return [...total].map(([materialId, cantidad]) => ({ materialId, cantidad: cantidad.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toString() }));
 }

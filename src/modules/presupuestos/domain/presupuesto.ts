@@ -139,3 +139,27 @@ export function acordadoDesdePresupuesto(p: { ivaModo: IvaModo; subtotal: Decima
   if (p.ivaModo === 'NO_INCLUYE') return { montoAcordado: new Decimal(p.subtotal).toFixed(2), modoIva: 'MAS_IVA' };
   return { montoAcordado: new Decimal(p.total).toFixed(2), modoIva: 'ACORDADO_FINAL' };
 }
+
+/** Una parte de la forma de pago del presupuesto: "Anticipo" 15 (%). */
+export type PartePlanPagos = {
+  descripcion: string;
+  porcentaje: string;
+};
+
+/** La forma de pago tiene que sumar 100%. Devuelve el error o null. */
+export function errorPlanPagos(plan: PartePlanPagos[]): string | null {
+  if (!plan.length) return null;
+  if (plan.some((p) => !new Decimal(p.porcentaje).gt(0))) return 'Cada pago de la forma de pago necesita un porcentaje mayor a 0.';
+  const suma = plan.reduce((s, p) => s.plus(p.porcentaje), new Decimal(0));
+  return suma.eq(100) ? null : `La forma de pago suma ${suma.toString()}%: tiene que sumar 100%.`;
+}
+
+/** Importe de cada parte sobre el acordado; la última se lleva la diferencia del redondeo. */
+export function importesPlanPagos(plan: PartePlanPagos[], acordado: string): Array<PartePlanPagos & { importe: string }> {
+  let resto = new Decimal(acordado);
+  return plan.map((p, i) => {
+    const importe = i === plan.length - 1 ? resto : new Decimal(acordado).times(p.porcentaje).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    resto = resto.minus(importe);
+    return { ...p, importe: importe.toFixed(2) };
+  });
+}
