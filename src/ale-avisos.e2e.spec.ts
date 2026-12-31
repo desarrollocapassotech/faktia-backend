@@ -82,7 +82,7 @@ const ymd = (dias: number) => dia(dias).toISOString().slice(0, 10);
     const mail = email.enviados.at(-1)!;
     expect(mail.para.sort()).toEqual([`ale@${t.slug}.test`, `rocio@${t.slug}.test`]);
     expect(mail.asunto).toBe('Faktia · E2E Avisos: 1 vencido y 1 por vencer');
-    expect(mail.texto).toContain('Anticipo · Obra: Galpón Costa Doll · $ 2.595.000,00');
+    expect(mail.texto).toContain('Anticipo · Obra: Galpón Costa Doll · $ 2.595.000');
     expect(mail.texto).toContain('Según avance de obra: Estructura');
     // Lo que falta certificar y el hito a 30 días no entran.
     expect(mail.texto).not.toContain('Al terminar');

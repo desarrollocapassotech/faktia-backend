@@ -309,6 +309,11 @@ export class ComprobantesService {
     return c;
   }
 
+  /** Panel general de CapassoTech: comprobantes con CAE de producción emitidos desde esa fecha, entre todas las empresas. */
+  contarEmitidosProduccionDesde(desde: Date): Promise<number> {
+    return this.prisma.comprobante.count({ where: { estado: { in: ['EMITIDO', 'ANULADO'] }, ambiente: 'PRODUCCION', fechaEmision: { gte: desde } } });
+  }
+
   // ── Para la cuenta corriente ─────────────────────────────────────────────
 
   /** Ids de los comprobantes con CAE (emitidos o anulados) de un ambiente. */
