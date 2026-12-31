@@ -411,6 +411,15 @@ export class TenantsService {
   }
 
   /** Todas las empresas (solo el panel de administración: no filtra por tenant a propósito). */
+  /** Panel general de CapassoTech: solo conteos, sin datos de ninguna empresa. */
+  async contarParaPanel(): Promise<{ activas: number; enProduccion: number }> {
+    const [activas, enProduccion] = await Promise.all([
+      this.prisma.tenant.count({ where: { activo: true } }),
+      this.prisma.tenant.count({ where: { activo: true, ambienteArca: 'PRODUCCION' } }),
+    ]);
+    return { activas, enProduccion };
+  }
+
   async listarEmpresas(filtro: { q?: string; estado?: 'activas' | 'suspendidas' }): Promise<EmpresaAdmin[]> {
     const q = filtro.q?.trim();
     const filas = await this.prisma.tenant.findMany({

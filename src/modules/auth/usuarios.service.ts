@@ -72,6 +72,11 @@ export class UsuariosService {
   // ── Panel de administración ──────────────────────────────────────────────
 
   /** Cantidad de usuarios activos y último acceso de cada empresa (para el listado del panel). */
+  /** Panel general de CapassoTech: usuarios activos que entraron desde esa fecha, entre todas las empresas. */
+  contarActivosDesde(desde: Date): Promise<number> {
+    return this.prisma.usuario.count({ where: { activo: true, ultimoAcceso: { gte: desde }, tenant: { activo: true } } });
+  }
+
   async resumenPorEmpresa(tenantIds: string[]): Promise<Map<string, { usuarios: number; ultimoAcceso: Date | null }>> {
     if (!tenantIds.length) return new Map();
     const grupos = await this.prisma.usuario.groupBy({
